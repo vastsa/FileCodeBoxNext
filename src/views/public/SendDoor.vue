@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowUpRight, Copy, File as FileIcon, Link2, LockKeyhole, Plus, RotateCcw, ShieldCheck, SquareTerminal, Type, X } from '@lucide/vue'
 import ExpiryPicker from '@/components/ExpiryPicker.vue'
 import FileGlyph from '@/components/FileGlyph.vue'
@@ -12,6 +12,7 @@ import { bundle, fromFileList, type Picked } from '@/lib/files'
 import { uploadFile } from '@/lib/uploader'
 import { cliCommand, copyText, pickupLink } from '@/lib/browser'
 import { bytes } from '@/lib/format'
+import { previewKindOf } from '@/lib/preview'
 import { history, type SentItem } from '@/stores/history'
 import { isTypeAllowed, limits, site } from '@/stores/site'
 import { session } from '@/stores/session'
@@ -43,6 +44,24 @@ const textBytes = computed(() => new TextEncoder().encode(text.value).length)
 const stagedBytes = computed(() => staged.value.reduce((a, p) => a + p.file.size, 0))
 const willBundle = computed(() => staged.value.length > 1 || staged.value.some((p) => p.path.includes('/')))
 const pct = computed(() => (progress.value.total ? Math.min(100, (progress.value.loaded / progress.value.total) * 100) : 0))
+
+const stagedThumb = ref('')
+watch(
+  [staged, willBundle],
+  ([items, bundling]) => {
+    if (stagedThumb.value) {
+      URL.revokeObjectURL(stagedThumb.value)
+      stagedThumb.value = ''
+    }
+    if (!bundling && items.length === 1) {
+      const f = items[0].file
+      if (previewKindOf(f.name) === 'image' && f.size <= 20 * 1024 * 1024) {
+        stagedThumb.value = URL.createObjectURL(f)
+      }
+    }
+  },
+  { flush: 'sync' },
+)
 
 const problem = computed(() => {
   if (mode.value === 'text') return textBytes.value > TEXT_MAX ? t('err.textSize') : ''
@@ -170,7 +189,10 @@ async function copy(value: string) {
 }
 
 defineExpose({ stage, stageText, pick: () => picker.value?.click() })
-onBeforeUnmount(() => ctrl?.abort())
+onBeforeUnmount(() => {
+  ctrl?.abort()
+  if (stagedThumb.value) URL.revokeObjectURL(stagedThumb.value)
+})
 </script>
 
 <template>
@@ -270,7 +292,13 @@ onBeforeUnmount(() => ctrl?.abort())
       <!-- staged: one -->
       <div v-else-if="staged.length === 1 && !willBundle" class="flex flex-1 animate-rise flex-col items-center justify-center gap-5 py-8 text-center">
         <div class="relative">
-          <FileGlyph :name="staged[0].file.name" size="lg" />
+          <img
+            v-if="stagedThumb"
+            :src="stagedThumb"
+            :alt="staged[0].file.name"
+            class="block max-h-40 max-w-[220px] rounded-2xl object-contain shadow ring-1 ring-line"
+          />
+          <FileGlyph v-else :name="staged[0].file.name" size="lg" />
           <button
             class="absolute -right-3 -top-3 grid size-9 place-items-center rounded-full border border-line bg-panel text-ink-2 shadow hover:text-ink"
             :aria-label="t('send.remove')"

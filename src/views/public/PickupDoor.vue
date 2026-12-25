@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, Copy, Download, ExternalLink, FileDown, LoaderCircle, X } from '@lucide/vue'
+import { ArrowRight, Copy, Download, ExternalLink, Eye, FileDown, LoaderCircle, X } from '@lucide/vue'
 import FileGlyph from '@/components/FileGlyph.vue'
+import FilePreview from '@/components/FilePreview.vue'
 import HistoryShelf from './HistoryShelf.vue'
 import { pub, type ShareDetail } from '@/lib/api'
 import { ApiError, apiUrl } from '@/lib/http'
 import { absApi, copyText, saveBlob } from '@/lib/browser'
-import { bytes, duration, kindOf, parseDate } from '@/lib/format'
+import { bytes, duration, parseDate } from '@/lib/format'
+import {
+  decodeTextBlob,
+  isTextPreviewKind,
+  MAX_AUTO_IMAGE_PUBLIC,
+  MAX_AUTO_TEXT_PUBLIC,
+  MAX_MANUAL_BLOB,
+  previewKindOf,
+  type PreviewKind,
+} from '@/lib/preview'
 import { history, type GotItem } from '@/stores/history'
 import { toast } from '@/stores/ui'
 import { t } from '@/lib/i18n'
@@ -21,7 +31,10 @@ const loading = ref(false)
 const error = ref('')
 const shaking = ref(false)
 const result = ref<ShareDetail | null>(null)
-const preview = ref<{ url: string; blob: Blob } | null>(null)
+const preview = ref<{ kind: PreviewKind; url?: string; blob?: Blob; text?: string; truncated?: boolean } | null>(null)
+const previewLoading = ref(false)
+const previewError = ref('')
+let previewSeq = 0
 let autoTimer = 0
 
 const cells = computed(() => Math.max(5, code.value.length))
@@ -80,7 +93,7 @@ async function submit() {
       size: detail.size,
       at: Date.now(),
     })
-    loadPreview(detail)
+    autoPreview(detail)
   } catch (e) {
     fail(e instanceof ApiError && e.status !== 0 ? e.message : t('err.network'))
   } finally {
@@ -88,23 +101,103 @@ async function submit() {
   }
 }
 
-/** 无次数限制的同源图片：只拉一次，预览与下载共用同一个 Blob，避免重复计数。 */
-async function loadPreview(d: ShareDetail) {
-  if (d.is_text || d.remaining_downloads !== null || !d.download_url?.startsWith('/share/download')) return
-  if (kindOf(d.name) !== 'image' || d.size > 15 * 1024 * 1024) return
+function clearPreview() {
+  previewSeq++
+  if (preview.value?.url && preview.value.blob) URL.revokeObjectURL(preview.value.url)
+  preview.value = null
+  previewLoading.value = false
+  previewError.value = ''
+}
+
+const previewKind = computed(() => (result.value ? previewKindOf(result.value.name, result.value.is_text) : null))
+const canManualPreview = computed(() => {
+  const r = result.value
+  const k = previewKind.value
+  if (!r || r.is_text || !k || !r.download_url || preview.value) return false
+  const sameOrigin = r.download_url.startsWith('/share/download')
+  if (sameOrigin) return r.size <= MAX_MANUAL_BLOB
+  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf'
+})
+
+/** 无次数限制的文件自动预览；同源拉取会缓存 Blob，下载时直接复用避免重复计数。 */
+async function autoPreview(d: ShareDetail) {
+  clearPreview()
+  if (d.is_text || d.remaining_downloads !== null || !d.download_url) return
+  const kind = previewKindOf(d.name)
+  if (!kind) return
+  const sameOrigin = d.download_url.startsWith('/share/download')
+
+  if (kind === 'video' || kind === 'audio') {
+    preview.value = { kind, url: absApi(d.download_url) }
+    return
+  }
+  if (kind === 'image' && !sameOrigin) {
+    preview.value = { kind, url: absApi(d.download_url) }
+    return
+  }
+  if (!sameOrigin) return
+  if (kind === 'image' && d.size > MAX_AUTO_IMAGE_PUBLIC) return
+  if (isTextPreviewKind(kind) && d.size > MAX_AUTO_TEXT_PUBLIC) return
+  if (kind === 'pdf') return
+
+  const id = ++previewSeq
+  previewLoading.value = true
   try {
     const res = await fetch(apiUrl(d.download_url))
-    if (!res.ok) return
+    if (!res.ok || id !== previewSeq) return
     const blob = await res.blob()
-    preview.value = { blob, url: URL.createObjectURL(blob) }
+    if (id !== previewSeq) return
+    if (isTextPreviewKind(kind)) {
+      const decoded = await decodeTextBlob(blob)
+      if (id !== previewSeq) return
+      preview.value = { kind, blob, text: decoded.text, truncated: decoded.truncated }
+    } else {
+      preview.value = { kind, blob, url: URL.createObjectURL(blob) }
+    }
   } catch {
     /* 预览失败不影响下载 */
+  } finally {
+    if (id === previewSeq) previewLoading.value = false
+  }
+}
+
+async function loadManualPreview() {
+  const d = result.value
+  const kind = previewKind.value
+  if (!d || d.is_text || !kind || !d.download_url || previewLoading.value) return
+  const sameOrigin = d.download_url.startsWith('/share/download')
+  if (!sameOrigin) {
+    preview.value = { kind, url: absApi(d.download_url) }
+    return
+  }
+  if (d.size > MAX_MANUAL_BLOB) {
+    previewError.value = t('pv.failed')
+    return
+  }
+  const id = ++previewSeq
+  previewLoading.value = true
+  previewError.value = ''
+  try {
+    const res = await fetch(apiUrl(d.download_url))
+    if (!res.ok) throw new Error('preview failed')
+    const blob = await res.blob()
+    if (id !== previewSeq) return
+    if (isTextPreviewKind(kind)) {
+      const decoded = await decodeTextBlob(blob)
+      if (id !== previewSeq) return
+      preview.value = { kind, blob, text: decoded.text, truncated: decoded.truncated }
+    } else {
+      preview.value = { kind, blob, url: URL.createObjectURL(blob) }
+    }
+  } catch {
+    if (id === previewSeq) previewError.value = t('pv.failed')
+  } finally {
+    if (id === previewSeq) previewLoading.value = false
   }
 }
 
 function reset() {
-  if (preview.value) URL.revokeObjectURL(preview.value.url)
-  preview.value = null
+  clearPreview()
   result.value = null
   code.value = ''
   error.value = ''
@@ -126,7 +219,7 @@ const meta = computed(() => {
 })
 
 function download() {
-  if (preview.value && result.value) saveBlob(preview.value.blob, result.value.name)
+  if (preview.value?.blob && result.value) saveBlob(preview.value.blob, result.value.name)
   else if (downloadHref.value) window.location.href = downloadHref.value
 }
 
@@ -160,7 +253,7 @@ function focusWith(ch: string) {
 defineExpose({ open, focusWith, focus: () => input.value?.focus() })
 onBeforeUnmount(() => {
   clearTimeout(autoTimer)
-  if (preview.value) URL.revokeObjectURL(preview.value.url)
+  clearPreview()
 })
 </script>
 
@@ -258,9 +351,9 @@ onBeforeUnmount(() => {
 
       <!-- text -->
       <template v-if="result.is_text">
-        <pre
-          class="mt-5 min-h-[180px] flex-1 overflow-auto whitespace-pre-wrap break-words rounded-3xl bg-white/[0.04] p-5 font-mono text-[14px] leading-relaxed text-on-door/90 ring-1 ring-white/8"
-        >{{ result.content }}</pre>
+        <div class="mt-5 min-h-[180px] flex-1">
+          <FilePreview :name="`${result.code}.txt`" kind="text" :text="result.content || ''" dark />
+        </div>
         <div class="mt-4 flex flex-wrap gap-2">
           <button class="btn btn-signal" @click="copy(result.content || '')">
             <Copy :size="16" />{{ t('get.copyText') }}
@@ -275,23 +368,47 @@ onBeforeUnmount(() => {
       </template>
 
       <!-- file -->
-      <div v-else class="flex flex-1 flex-col items-center justify-center py-6 text-center">
-        <img
-          v-if="preview"
-          :src="preview.url"
-          :alt="result.name"
-          class="mb-6 max-h-[34vh] max-w-full animate-fade rounded-2xl object-contain shadow-2xl ring-1 ring-white/10"
-        />
+      <div v-else class="flex min-h-0 flex-1 flex-col items-center justify-center py-6 text-center">
+        <div v-if="preview" class="mb-5 w-full">
+          <FilePreview
+            :name="result.name"
+            :kind="preview.kind"
+            :url="preview.url"
+            :text="preview.text"
+            :truncated="preview.truncated"
+            dark
+            can-download
+            @download="download"
+          />
+        </div>
+        <div v-else-if="previewLoading" class="mb-5 flex h-28 w-full flex-col items-center justify-center gap-2 rounded-2xl bg-white/[0.04] ring-1 ring-white/8">
+          <LoaderCircle :size="20" class="animate-spin text-signal" />
+          <span class="text-xs text-on-door/60">{{ t('pv.loading') }}</span>
+        </div>
         <FileGlyph v-else :name="result.name" size="lg" />
-        <h2 class="mt-6 line-clamp-3 max-w-[30ch] break-all text-[clamp(20px,2.4vw,30px)] font-semibold leading-tight tracking-tight">
+
+        <h2
+          class="line-clamp-3 max-w-[34ch] break-all font-semibold leading-tight tracking-tight"
+          :class="preview ? 'text-[clamp(16px,2vw,22px)]' : 'mt-6 text-[clamp(20px,2.4vw,30px)]'"
+        >
           {{ result.name }}
         </h2>
-        <div class="mt-8 flex flex-wrap items-center justify-center gap-2">
+
+        <div class="mt-7 flex flex-wrap items-center justify-center gap-2">
           <button class="btn btn-signal h-14 px-8 text-base" @click="download">
             <Download :size="19" stroke-width="2.25" />{{ t('download') }}
           </button>
           <button
-            class="tip grid size-14 place-items-center rounded-full border border-white/15 text-on-door/80 transition hover:bg-white/8 hover:text-on-door"
+            v-if="canManualPreview"
+            class="btn h-14 border border-white/15 px-5 text-on-door hover:bg-white/8"
+            :disabled="previewLoading"
+            @click="loadManualPreview"
+          >
+            <LoaderCircle v-if="previewLoading" :size="18" class="animate-spin" />
+            <Eye v-else :size="18" />{{ t('pv.preview') }}
+          </button>
+          <button
+            class="tip tip-r grid size-14 place-items-center rounded-full border border-white/15 text-on-door/80 transition hover:bg-white/8 hover:text-on-door"
             :data-tip="t('get.copyLink')"
             :aria-label="t('get.copyLink')"
             @click="copy(downloadHref)"
@@ -299,6 +416,11 @@ onBeforeUnmount(() => {
             <Copy :size="18" />
           </button>
         </div>
+
+        <p v-if="canManualPreview && result.remaining_downloads !== null" class="mt-3 max-w-[40ch] text-xs text-on-door/45">
+          {{ t('pv.countNote') }}
+        </p>
+        <p v-if="previewError" class="mt-2 text-xs text-bad" role="alert">{{ previewError }}</p>
       </div>
     </div>
 

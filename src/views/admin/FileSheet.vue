@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ChevronRight,
-  Copy,
   Download,
+  Eye,
   HardDrive,
   Hash,
   Infinity as InfinityIcon,
@@ -18,9 +18,19 @@ import {
 } from '@lucide/vue'
 import SideSheet from '@/components/SideSheet.vue'
 import FileGlyph from '@/components/FileGlyph.vue'
+import FilePreview from '@/components/FilePreview.vue'
 import QrCode from '@/components/QrCode.vue'
 import { admin, type AdminFileDetail, type PolicyAction, type TimelineItem } from '@/lib/api'
 import { bytes, duration, parseDate, stamp, toLocalInput, toShanghaiISO } from '@/lib/format'
+import {
+  decodeTextBlob,
+  isTextPreviewKind,
+  MAX_AUTO_IMAGE_ADMIN,
+  MAX_AUTO_TEXT_ADMIN,
+  MAX_MANUAL_BLOB,
+  previewKindOf,
+  type PreviewKind,
+} from '@/lib/preview'
 import { copyText, pickupLink, saveBlob } from '@/lib/browser'
 import { confirmDialog, promptDialog, toast } from '@/stores/ui'
 import { has, t } from '@/lib/i18n'
@@ -37,7 +47,58 @@ const open = computed({
 
 const d = ref<AdminFileDetail | null>(null)
 const preview = ref<{ content: string; truncated: boolean } | null>(null)
+const filePreview = ref<{ kind: PreviewKind; url?: string; blob: Blob; text?: string; truncated?: boolean } | null>(null)
+const previewLoading = ref(false)
+const previewError = ref('')
+let previewSeq = 0
 const busy = ref('')
+
+function clearFilePreview() {
+  previewSeq++
+  if (filePreview.value?.url) URL.revokeObjectURL(filePreview.value.url)
+  filePreview.value = null
+  previewLoading.value = false
+  previewError.value = ''
+}
+
+const filePreviewKind = computed(() => (d.value && !d.value.is_text && d.value.can_download ? previewKindOf(d.value.name) : null))
+
+async function fetchFilePreview(detail: AdminFileDetail) {
+  const kind = previewKindOf(detail.name)
+  if (!kind || !detail.can_download || detail.size > MAX_MANUAL_BLOB) {
+    previewError.value = t('pv.failed')
+    return
+  }
+  const id = ++previewSeq
+  previewLoading.value = true
+  previewError.value = ''
+  try {
+    const { blob } = await admin.download(detail.id)
+    if (id !== previewSeq || detail.id !== props.id) return
+    if (isTextPreviewKind(kind)) {
+      const decoded = await decodeTextBlob(blob)
+      if (id !== previewSeq || detail.id !== props.id) return
+      filePreview.value = { kind, blob, text: decoded.text, truncated: decoded.truncated }
+    } else {
+      filePreview.value = { kind, blob, url: URL.createObjectURL(blob) }
+    }
+  } catch {
+    if (id === previewSeq) previewError.value = t('pv.failed')
+  } finally {
+    if (id === previewSeq) previewLoading.value = false
+  }
+}
+
+async function autoFilePreview(detail: AdminFileDetail) {
+  if (detail.is_text || !detail.can_download) return
+  const kind = previewKindOf(detail.name)
+  if (!kind) return
+  if (kind === 'image' && detail.size <= MAX_AUTO_IMAGE_ADMIN) {
+    await fetchFilePreview(detail)
+  } else if (isTextPreviewKind(kind) && detail.size <= MAX_AUTO_TEXT_ADMIN) {
+    await fetchFilePreview(detail)
+  }
+}
 const showQr = ref(false)
 const editing = ref(false)
 const form = ref({ code: '', prefix: '', suffix: '', expired_at: '', expired_count: -1 })
@@ -61,7 +122,11 @@ async function load(id: number) {
     const detail = await admin.file(id)
     if (id !== props.id) return
     apply(detail)
-    preview.value = detail.is_text ? await admin.preview(id).catch(() => null) : null
+    if (detail.is_text) {
+      preview.value = await admin.preview(id).catch(() => null)
+    } else {
+      autoFilePreview(detail)
+    }
   } catch (e) {
     toast((e as Error).message, 'bad')
     emit('close')
@@ -71,6 +136,7 @@ async function load(id: number) {
 watch(
   () => props.id,
   (id) => {
+    clearFilePreview()
     d.value = null
     preview.value = null
     editing.value = false
@@ -79,6 +145,8 @@ watch(
   },
   { immediate: true },
 )
+
+onBeforeUnmount(clearFilePreview)
 
 const fail = (e: unknown) => toast((e as Error).message || t('err.generic'), 'bad')
 
@@ -165,6 +233,10 @@ function addTag() {
 
 async function download() {
   if (!d.value) return
+  if (filePreview.value?.blob) {
+    saveBlob(filePreview.value.blob, d.value.name)
+    return
+  }
   busy.value = 'dl'
   try {
     const { blob, name } = await admin.download(d.value.id)
@@ -307,19 +379,39 @@ const actionBtn = 'flex h-10 items-center gap-1.5 rounded-full border border-lin
         </button>
       </div>
 
-      <!-- text preview -->
+      <!-- text / file preview -->
       <section v-if="d.is_text && preview" class="mx-5 mt-6 sm:mx-7">
-        <div class="relative">
-          <pre class="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-door p-4 pr-12 font-mono text-[13px] leading-relaxed text-on-door/90">{{ preview.content }}</pre>
-          <button
-            class="absolute right-2 top-2 grid size-8 place-items-center rounded-full text-on-door/60 hover:bg-white/10 hover:text-on-door"
-            :aria-label="t('copy')"
-            @click="copy(preview.content)"
-          >
-            <Copy :size="15" />
-          </button>
+        <FilePreview :name="d.name || `${d.code}.txt`" kind="text" :text="preview.content" :truncated="preview.truncated" compact />
+      </section>
+
+      <section v-else-if="!d.is_text && filePreviewKind" class="mx-5 mt-6 sm:mx-7">
+        <FilePreview
+          v-if="filePreview"
+          :name="d.name"
+          :kind="filePreview.kind"
+          :url="filePreview.url"
+          :text="filePreview.text"
+          :truncated="filePreview.truncated"
+          compact
+          can-download
+          @download="download"
+        />
+        <div
+          v-else-if="previewLoading"
+          class="flex h-24 items-center justify-center gap-2 rounded-2xl border border-line bg-sunk/40 text-xs text-ink-3"
+        >
+          <LoaderCircle :size="16" class="animate-spin text-signal" />
+          {{ t('pv.loading') }}
         </div>
-        <p v-if="preview.truncated" class="mt-2 text-[12px] text-ink-3">{{ t('f.truncated') }}</p>
+        <button
+          v-else-if="d.size <= MAX_MANUAL_BLOB"
+          type="button"
+          class="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line-2 text-[13px] font-medium text-ink-2 transition-colors hover:border-ink/40 hover:bg-ink/[0.03] hover:text-ink"
+          @click="fetchFilePreview(d)"
+        >
+          <Eye :size="16" />{{ t('pv.preview') }}
+        </button>
+        <p v-if="previewError" class="mt-2 text-xs text-bad" role="alert">{{ previewError }}</p>
       </section>
 
       <!-- tags & note -->

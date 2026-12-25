@@ -293,6 +293,19 @@ const D = {
   'st.copy': ['复制配置', 'Copy config'],
   'st.reveal': ['显示令牌', 'Reveal token'],
   'st.default7d': ['0 = 7 天', '0 = 7 days'],
+  'pv.preview': ['预览', 'Preview'],
+  'pv.loading': ['加载预览中…', 'Loading preview…'],
+  'pv.failed': ['暂无法预览此文件', 'Preview unavailable'],
+  'pv.rendered': ['渲染', 'Rendered'],
+  'pv.raw': ['原文', 'Raw'],
+  'pv.formatted': ['格式化', 'Formatted'],
+  'pv.table': ['表格', 'Table'],
+  'pv.wrap': ['换行', 'Wrap'],
+  'pv.expand': ['全屏查看', 'Expand'],
+  'pv.openTab': ['新窗口打开', 'Open in new tab'],
+  'pv.zoom': ['缩放', 'Zoom'],
+  'pv.rowsTruncated': ['仅展示前 {n} 行', 'Showing first {n} rows'],
+  'pv.countNote': ['预览将消耗 1 次下载，后续下载复用缓存', 'Preview uses 1 download; saving reuses cache'],
 } as const
 
 export type I18nKey = keyof typeof D
