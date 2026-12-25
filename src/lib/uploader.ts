@@ -30,7 +30,7 @@ async function withRetry<T>(fn: () => Promise<T>, signal: AbortSignal, tries = 3
 /** 分片上传：同名同指纹文件会命中服务端会话，已传分片直接跳过（断点续传）。 */
 async function chunked(file: File, expire: Expire, onProgress: Progress, signal: AbortSignal) {
   const init = await pub.chunkInit(
-    { file_name: file.name, file_size: file.size, chunk_size: CHUNK, file_hash: await fingerprint(file) },
+    { file_name: file.name, file_size: file.size, chunk_size: CHUNK, file_hash: await fingerprint(file, signal) },
     signal,
   )
   const size = init.chunk_size
@@ -57,8 +57,14 @@ async function chunked(file: File, expire: Expire, onProgress: Progress, signal:
       report()
     }
   }
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length || 1) }, worker))
-  return pub.chunkComplete(init.upload_id, expire, signal)
+  try {
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length || 1) }, worker))
+    return await pub.chunkComplete(init.upload_id, expire, signal)
+  } catch (error) {
+    // 保留临时网络故障的续传能力；用户明确取消时释放配额。
+    if (signal.aborted) await pub.chunkCancel(init.upload_id).catch(() => undefined)
+    throw error
+  }
 }
 
 /** S3 直传：浏览器 → 对象存储，失败（如未配置 CORS）回退到服务器中转。 */
@@ -69,19 +75,19 @@ async function presigned(file: File, expire: Expire, onProgress: Progress, signa
     expire_value: expire.value,
     expire_style: expire.style,
   })
-  if (init.mode === 'proxy') {
-    const fd = new FormData()
-    fd.append('file', file, file.name)
-    return upload<{ code: string; name: string }>({
-      url: init.upload_url,
-      method: 'PUT',
-      body: fd,
-      signal,
-      onProgress: (l) => onProgress(Math.min(l, file.size), file.size),
-    })
-  }
+  let canFallback = init.mode === 'direct'
   try {
-    // 预签名未包含 Content-Type，发送无类型 Blob 以免破坏 V2 签名
+    if (init.mode === 'proxy') {
+      const fd = new FormData()
+      fd.append('file', file, file.name)
+      return await upload<{ code: string; name: string }>({
+        url: init.upload_url,
+        method: 'PUT',
+        body: fd,
+        signal,
+        onProgress: (l) => onProgress(Math.min(l, file.size), file.size),
+      })
+    }
     await upload({
       url: init.upload_url,
       method: 'PUT',
@@ -90,9 +96,12 @@ async function presigned(file: File, expire: Expire, onProgress: Progress, signa
       signal,
       onProgress: (l) => onProgress(l, file.size),
     })
+    // 确认请求的响应可能在发布成功后丢失，不能再上传一份。
+    canFallback = false
     return await pub.presignConfirm(init.upload_id)
   } catch (e) {
     await pub.presignCancel(init.upload_id).catch(() => undefined)
+    if (!canFallback || signal.aborted) throw e
     if (isAbort(e) || e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 403) throw e
     return direct(file, expire, onProgress, signal)
   }

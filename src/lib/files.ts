@@ -1,32 +1,20 @@
 import { zip, type Zippable } from 'fflate'
+import SparkMD5 from 'spark-md5'
 
 export interface Picked {
   file: File
   path: string
 }
 
-/** 采样指纹：只用于分片续传会话匹配，不做安全用途；http 局域网环境没有 crypto.subtle。 */
-export async function fingerprint(file: File): Promise<string> {
-  const SAMPLE = 256 * 1024
-  const parts: Blob[] = [file.slice(0, SAMPLE)]
-  if (file.size > SAMPLE * 3) {
-    const mid = Math.floor(file.size / 2)
-    parts.push(file.slice(mid, mid + SAMPLE), file.slice(file.size - SAMPLE))
+/** 分块读取完整内容，HTTP 内网也能续传，内存用量不随文件大小增长。 */
+export async function fingerprint(file: File, signal?: AbortSignal): Promise<string> {
+  const checksum = new SparkMD5.ArrayBuffer()
+  const step = 5 * 1024 * 1024
+  for (let offset = 0; offset < file.size; offset += step) {
+    signal?.throwIfAborted()
+    checksum.append(await file.slice(offset, offset + step).arrayBuffer())
   }
-  let h1 = 0x811c9dc5 ^ file.size
-  let h2 = 0x01000193 ^ (file.lastModified & 0xffffffff)
-  const feed = (byte: number) => {
-    h1 = Math.imul(h1 ^ byte, 0x01000193)
-    h2 = Math.imul(h2 ^ byte, 0x5bd1e995)
-    h2 ^= h2 >>> 15
-  }
-  for (const ch of `${file.name}:${file.size}`) feed(ch.charCodeAt(0) & 0xff)
-  for (const part of parts) {
-    const buf = new Uint8Array(await part.arrayBuffer())
-    for (let i = 0; i < buf.length; i++) feed(buf[i])
-  }
-  const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0')
-  return `fp${hex(h1)}${hex(h2)}${hex(file.size % 0xffffffff)}`
+  return `md5:${checksum.end()}`
 }
 
 /** 多文件 / 文件夹打包为一个 ZIP（store 模式，不压缩，快）。 */
