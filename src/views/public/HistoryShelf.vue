@@ -8,7 +8,7 @@ const emit = defineEmits<{ open: [item: T]; clear: [] }>()
 
 <template>
   <div v-if="items.length" class="relative z-10 flex items-center gap-1 px-3 pb-3 sm:px-5 sm:pb-4">
-    <div class="scroll-fade-x no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto px-1 py-1">
+    <div class="scroll-fade-x no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto py-1 pl-2.5 pr-6">
       <button
         v-for="it in items"
         :key="it.code"
@@ -22,7 +22,7 @@ const emit = defineEmits<{ open: [item: T]; clear: [] }>()
       </button>
     </div>
     <button
-      class="tip grid size-9 shrink-0 place-items-center rounded-full transition-colors"
+      class="tip tip-r grid size-9 shrink-0 place-items-center rounded-full transition-colors"
       :class="dark ? 'text-on-door/40 hover:bg-white/8 hover:text-on-door' : 'text-ink-3 hover:bg-ink/6 hover:text-ink'"
       :data-tip="t('delete')"
       :aria-label="t('delete')"

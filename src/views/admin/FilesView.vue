@@ -252,7 +252,7 @@ function expiry(f: AdminFile) {
 const edge = (f: AdminFile) => ({ danger: 'bg-bad', warning: 'bg-warn', success: '' })[f.status_insights?.severity || 'success']
 const title = (f: AdminFile) => (f.is_text ? (f.text || '').trim().split('\n')[0] || t('f.text') : f.name)
 
-const cols = 'grid-cols-[40px_minmax(0,1fr)_auto] md:grid-cols-[40px_minmax(0,1fr)_96px_84px_92px_120px_100px]'
+const cols = 'grid-cols-[40px_minmax(0,1fr)_auto] md:grid-cols-[40px_minmax(0,1fr)_92px_80px_104px] lg:grid-cols-[40px_minmax(0,1fr)_96px_84px_92px_116px_96px]'
 const seg = 'h-8 shrink-0 rounded-full px-3 text-[13px] font-medium transition-colors'
 const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors hover:bg-paper/12'
 </script>
@@ -284,7 +284,7 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
         {{ p.name }}
         <span
           role="button"
-          class="grid size-5 place-items-center rounded-full opacity-0 transition hover:bg-current/15 group-hover:opacity-60"
+          class="grid size-5 place-items-center rounded-full opacity-60 transition hover:bg-current/15 md:opacity-0 md:group-hover:opacity-60 md:group-focus-within:opacity-60"
           :aria-label="t('f.deleteView')"
           @click.stop="removePreset(p)"
         ><X :size="12" /></span>
@@ -294,7 +294,7 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
 
     <!-- filters -->
     <div class="mt-3 flex flex-wrap items-center gap-2">
-      <div class="flex rounded-full bg-sunk p-1">
+      <div class="no-scrollbar flex max-w-full overflow-x-auto rounded-full bg-sunk p-1">
         <button
           v-for="o in statusOpts"
           :key="o.v"
@@ -304,7 +304,7 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
           {{ o.label }}<span v-if="o.n !== undefined" class="num ml-1.5 opacity-55">{{ o.n }}</span>
         </button>
       </div>
-      <div class="flex rounded-full bg-sunk p-1">
+      <div class="no-scrollbar flex max-w-full overflow-x-auto rounded-full bg-sunk p-1">
         <button
           v-for="o in typeOpts"
           :key="o.v"
@@ -327,6 +327,35 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
 
     <!-- table -->
     <div class="mt-5 overflow-hidden rounded-[26px] border border-line bg-panel">
+      <!-- mobile toolbar -->
+      <div class="flex items-center gap-2 border-b border-line px-2 py-2 md:hidden">
+        <button class="flex h-9 items-center gap-2 rounded-full pr-2 text-[13px] font-medium text-ink-2" :aria-pressed="allOn" :aria-label="t('all')" @click="toggleAll">
+          <span class="grid size-9 place-items-center">
+            <span class="grid size-[18px] place-items-center rounded-[6px] border transition-colors" :class="allOn ? 'border-signal bg-signal text-on-signal' : 'border-line-2'">
+              <Check v-if="allOn" :size="13" stroke-width="3" />
+            </span>
+          </span>
+          <span>{{ selected.length ? t('f.selected', { n: selected.length }) : t('all') }}</span>
+        </button>
+        <span class="flex-1" />
+        <select
+          class="field h-9 w-auto rounded-full pl-3 pr-8 text-[13px]"
+          :value="q.sort_by"
+          :aria-label="t('f.col.created')"
+          @change="sortBy(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="c in columns" :key="c.key" :value="c.key">{{ t(c.label) }}</option>
+        </select>
+        <button
+          class="icon-btn size-9"
+          :aria-label="q.sort_order === 'desc' ? 'desc' : 'asc'"
+          @click="push({ sort_order: q.sort_order === 'desc' ? 'asc' : 'desc' })"
+        >
+          <ArrowDown v-if="q.sort_order === 'desc'" :size="16" />
+          <ArrowUp v-else :size="16" />
+        </button>
+      </div>
+
       <div :class="cols" class="hidden items-center gap-x-3 border-b border-line px-2 py-2 text-[12px] text-ink-3 md:grid">
         <button class="grid size-9 place-items-center" :aria-pressed="allOn" :aria-label="t('all')" @click="toggleAll">
           <span class="grid size-[18px] place-items-center rounded-[6px] border transition-colors" :class="allOn ? 'border-signal bg-signal text-on-signal' : 'border-line-2'">
@@ -336,8 +365,8 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
         <button
           v-for="c in columns"
           :key="c.key"
-          class="flex items-center gap-1 text-left font-medium transition-colors hover:text-ink"
-          :class="q.sort_by === c.key ? 'text-ink' : ''"
+          class="items-center gap-1 text-left font-medium transition-colors hover:text-ink"
+          :class="[q.sort_by === c.key ? 'text-ink' : '', c.key === 'used_count' || c.key === 'created_at' ? 'hidden lg:flex' : 'flex']"
           @click="sortBy(c.key)"
         >
           {{ t(c.label) }}
@@ -384,11 +413,11 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
           {{ f.code }}
         </button>
         <span class="num hidden text-[13px] text-ink-2 md:block">{{ bytes(f.size) }}</span>
-        <span class="num hidden text-[13px] md:block">
+        <span class="num hidden text-[13px] lg:block">
           {{ f.used_count }}<span v-if="f.remaining_downloads !== null" class="text-ink-3"> · {{ t('f.left', { n: f.remaining_downloads }) }}</span>
         </span>
         <span class="num truncate pr-2 text-right text-[13px] md:pr-0 md:text-left" :class="expiry(f).tone">{{ expiry(f).text }}</span>
-        <span class="num hidden text-[13px] text-ink-3 md:block">{{ relative(f.created_at) }}</span>
+        <span class="num hidden text-[13px] text-ink-3 lg:block">{{ relative(f.created_at) }}</span>
       </div>
 
       <div v-if="list && !rows.length" class="grid place-items-center py-24 text-center">
@@ -400,7 +429,7 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
     <!-- pagination -->
     <div v-if="list && list.total > 0" class="mt-4 flex items-center justify-between gap-3">
       <select
-        class="field h-9 w-auto rounded-full pl-3.5 text-[13px]"
+        class="field h-10 w-auto rounded-full pl-3.5 text-[13px] sm:h-9"
         :value="q.size"
         :aria-label="t('f.perPage')"
         @change="push({ size: Number(($event.target as HTMLSelectElement).value) })"
@@ -417,8 +446,8 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
     <!-- bulk bar -->
     <Teleport to="body">
       <Transition name="pop">
-        <div v-if="selected.length" class="fixed inset-x-0 bottom-20 z-30 flex justify-center px-3 md:bottom-6 md:pl-[76px]">
-          <div class="no-scrollbar flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-ink p-1.5 pl-4 text-paper shadow-[var(--shadow)]">
+        <div v-if="selected.length" class="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-3 md:bottom-6 md:pl-[76px]">
+          <div class="no-scrollbar flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-ink p-1.5 pl-4 pr-2 text-paper shadow-[var(--shadow)]">
             <span class="num shrink-0 pr-2 text-[13px] font-semibold">{{ t('f.selected', { n: selected.length }) }}</span>
             <button :class="bulkBtn" @click="bulk('extend_24h')"><Timer :size="15" />{{ t('f.ext24') }}</button>
             <button :class="bulkBtn" @click="bulk('extend_7d')"><Timer :size="15" />{{ t('f.ext7d') }}</button>

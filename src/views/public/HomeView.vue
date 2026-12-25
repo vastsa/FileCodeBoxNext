@@ -31,16 +31,20 @@ const themeIcon = computed(() => ({ system: Monitor, light: Sun, dark: Moon })[p
 const noticeKey = computed(() => `locker.notice.${hash(`${site.config?.notify_title}|${site.config?.notify_content}`)}`)
 const hasNotice = computed(() => !!(site.config?.notify_title || site.config?.notify_content))
 const noticeOpen = ref(false)
+const noticeUnread = ref(false)
 const noticeHtml = computed(() => sanitizeHtml(site.config?.notify_content || ''))
 watch(
-  () => site.config,
+  [() => site.config, noticeKey],
   () => {
-    if (hasNotice.value && !localStorage.getItem(noticeKey.value)) noticeOpen.value = true
+    const unread = hasNotice.value && !localStorage.getItem(noticeKey.value)
+    noticeUnread.value = unread
+    if (unread) noticeOpen.value = true
   },
   { immediate: true },
 )
 function closeNotice() {
   noticeOpen.value = false
+  noticeUnread.value = false
   localStorage.setItem(noticeKey.value, '1')
 }
 function hash(s: string) {
@@ -116,6 +120,11 @@ function onPaste(e: ClipboardEvent) {
 }
 
 function onKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && noticeOpen.value) {
+    e.preventDefault()
+    closeNotice()
+    return
+  }
   if (e.metaKey || e.ctrlKey || e.altKey || isField(e.target)) return
   if (/^[a-zA-Z0-9]$/.test(e.key)) {
     active.value = 'get'
@@ -144,74 +153,104 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative flex min-h-dvh flex-col">
+  <div class="relative flex min-h-dvh flex-col overflow-x-clip">
     <template v-if="background">
       <div class="fixed inset-0 -z-20 bg-cover bg-center" :style="{ backgroundImage: `url('${background}')` }" />
       <div class="fixed inset-0 -z-10 bg-paper" :style="{ opacity: site.opacity }" />
     </template>
 
     <!-- header -->
-    <header class="relative z-20 flex h-16 shrink-0 items-center gap-1 px-4 sm:px-6">
+    <header class="relative z-20 flex min-h-16 shrink-0 items-center gap-1 px-4 pt-[env(safe-area-inset-top)] sm:px-6">
       <RouterLink to="/" class="mr-auto flex min-w-0 items-center gap-2.5 rounded-lg">
         <LogoMark :size="30" />
         <span class="truncate text-[15px] font-semibold tracking-tight">{{ name }}</span>
       </RouterLink>
 
       <div v-if="hasNotice" class="relative">
-        <button class="icon-btn tip tip-b" :data-tip="site.config?.notify_title" :aria-label="site.config?.notify_title" @click="noticeOpen = !noticeOpen">
+        <button
+          class="icon-btn tip tip-b relative"
+          :class="noticeOpen ? 'bg-ink/8 text-ink' : ''"
+          :data-tip="noticeOpen ? '' : (site.config?.notify_title || t('notice'))"
+          :aria-label="site.config?.notify_title || t('notice')"
+          :aria-expanded="noticeOpen"
+          @click="noticeOpen ? closeNotice() : (noticeOpen = true)"
+        >
           <Megaphone :size="18" />
+          <span
+            v-if="noticeUnread && !noticeOpen"
+            class="absolute right-2 top-2 size-2 rounded-full bg-signal ring-2 ring-paper"
+            aria-hidden="true"
+          />
         </button>
-        <Transition name="pop">
-          <div
-            v-if="noticeOpen"
-            class="absolute right-0 top-12 z-30 w-[min(360px,calc(100vw-2rem))] origin-top-right rounded-3xl border border-line bg-panel p-5 shadow-[var(--shadow)]"
-          >
-            <div class="flex items-start gap-3">
-              <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-signal text-on-signal"><Megaphone :size="15" /></span>
-              <div class="min-w-0 flex-1">
-                <p class="font-semibold tracking-tight">{{ site.config?.notify_title }}</p>
-                <div class="notice mt-1.5 text-sm leading-relaxed text-ink-2" v-html="noticeHtml" />
-              </div>
-              <button class="icon-btn -mr-2 -mt-2 size-8" :aria-label="t('close')" @click="closeNotice"><X :size="16" /></button>
-            </div>
-          </div>
-        </Transition>
       </div>
 
       <button class="icon-btn tip tip-b" :data-tip="t('lang')" :aria-label="t('lang')" @click="prefs.toggleLang()">
         <Languages :size="18" />
       </button>
-      <button class="icon-btn tip tip-b" :data-tip="t(`theme.${prefs.theme}`)" :aria-label="t(`theme.${prefs.theme}`)" @click="prefs.cycleTheme()">
+      <button
+        class="icon-btn tip tip-b"
+        :class="!showAdmin ? 'tip-r' : ''"
+        :data-tip="t(`theme.${prefs.theme}`)"
+        :aria-label="t(`theme.${prefs.theme}`)"
+        @click="prefs.cycleTheme()"
+      >
         <component :is="themeIcon" :size="18" />
       </button>
-      <RouterLink v-if="showAdmin" to="/admin" class="icon-btn tip tip-b" :data-tip="t('nav.admin')" :aria-label="t('nav.admin')">
+      <RouterLink v-if="showAdmin" to="/admin" class="icon-btn tip tip-b tip-r" :data-tip="t('nav.admin')" :aria-label="t('nav.admin')">
         <LockKeyhole :size="18" />
       </RouterLink>
     </header>
 
+    <Teleport to="body">
+      <Transition name="fade">
+        <div
+          v-if="hasNotice && noticeOpen"
+          class="fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px] sm:bg-transparent sm:backdrop-blur-none"
+          @click="closeNotice"
+        />
+      </Transition>
+      <Transition name="pop">
+        <div
+          v-if="hasNotice && noticeOpen"
+          class="fixed inset-x-3 top-[calc(4.25rem+env(safe-area-inset-top))] z-50 mx-auto flex max-h-[min(70dvh,480px)] max-w-[440px] origin-top flex-col overflow-hidden rounded-[26px] border border-line bg-panel shadow-[var(--shadow)] dark:border-line-2 sm:left-auto sm:right-6 sm:mx-0 sm:w-[380px] sm:origin-top-right"
+          role="dialog"
+          :aria-label="site.config?.notify_title || t('notice')"
+        >
+          <div class="flex shrink-0 items-start gap-3 px-5 pb-2 pt-5">
+            <span class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-signal text-on-signal"><Megaphone :size="15" /></span>
+            <p class="min-w-0 flex-1 pt-1 font-semibold leading-snug tracking-tight">{{ site.config?.notify_title || t('notice') }}</p>
+            <button class="icon-btn -mr-2 -mt-1.5 size-9" :aria-label="t('close')" @click="closeNotice"><X :size="16" /></button>
+          </div>
+          <div v-if="noticeHtml" class="overflow-y-auto overscroll-contain px-5 pb-5 pt-1">
+            <div class="notice text-sm leading-relaxed text-ink-2 break-words [overflow-wrap:anywhere]" v-html="noticeHtml" />
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
     <!-- doors -->
-    <main class="flex flex-1 gap-3 px-3 pb-3 sm:px-4">
+    <main class="flex flex-1 gap-3 px-3 pb-2 sm:px-4 sm:pb-3">
       <PickupDoor
         ref="pickup"
-        class="min-h-[calc(100dvh-10.5rem)] flex-1 basis-0 transition-[flex-grow] duration-500 ease-[var(--ease-snap)] md:min-h-[600px]"
+        class="min-h-[calc(100dvh-13rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-1 basis-0 transition-[flex-grow] duration-500 ease-[var(--ease-snap)] md:min-h-[600px]"
         :class="[active === 'get' ? 'md:grow-[1.25]' : 'md:grow', active !== 'get' && 'max-md:hidden']"
         @engage="active = 'get'"
       />
       <SendDoor
         ref="sender"
         :dragging="dragging"
-        class="min-h-[calc(100dvh-10.5rem)] flex-1 basis-0 transition-[flex-grow] duration-500 ease-[var(--ease-snap)] md:min-h-[600px]"
+        class="min-h-[calc(100dvh-13rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-1 basis-0 transition-[flex-grow] duration-500 ease-[var(--ease-snap)] md:min-h-[600px]"
         :class="[active === 'send' ? 'md:grow-[1.25]' : 'md:grow', active !== 'send' && 'max-md:hidden']"
         @engage="active = 'send'"
       />
     </main>
 
     <!-- footer：默认官方仓库，后台可配置 -->
-    <SiteFooter class="px-6 pb-4 pt-1 max-md:pb-24" />
+    <SiteFooter class="px-4 pb-4 pt-1 max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6" />
 
     <!-- mobile door switch -->
-    <nav class="fixed inset-x-0 bottom-4 z-30 flex justify-center md:hidden">
-      <div class="relative flex rounded-full border border-line bg-panel/90 p-1 shadow-[var(--shadow)] backdrop-blur">
+    <nav class="pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 flex justify-center md:hidden" :aria-label="t('nav.switch')">
+      <div class="pointer-events-auto relative flex rounded-full border border-line-2 bg-panel/95 p-1 shadow-[var(--shadow)] backdrop-blur-md">
         <span
           class="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-ink transition-transform duration-300 ease-[var(--ease-snap)]"
           :class="active === 'send' ? 'translate-x-full' : ''"
@@ -219,6 +258,7 @@ onBeforeUnmount(() => {
         <button
           v-for="d in (['get', 'send'] as const)"
           :key="d"
+          :aria-pressed="active === d"
           class="relative z-10 h-11 w-28 rounded-full text-sm font-semibold transition-colors"
           :class="active === d ? 'text-paper' : 'text-ink-2'"
           @click="active = d"
@@ -236,5 +276,30 @@ onBeforeUnmount(() => {
   text-decoration: underline;
   text-decoration-color: var(--signal);
   text-underline-offset: 3px;
+}
+.notice :deep(p + p) {
+  margin-top: 0.5rem;
+}
+.notice :deep(ul),
+.notice :deep(ol) {
+  margin-top: 0.5rem;
+  padding-left: 1.25rem;
+}
+.notice :deep(ul) {
+  list-style: disc;
+}
+.notice :deep(ol) {
+  list-style: decimal;
+}
+.notice :deep(code) {
+  border-radius: 6px;
+  background: var(--sunk);
+  padding: 0.1rem 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.notice :deep(strong) {
+  color: var(--ink);
+  font-weight: 600;
 }
 </style>

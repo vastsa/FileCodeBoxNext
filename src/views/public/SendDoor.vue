@@ -175,7 +175,7 @@ onBeforeUnmount(() => ctrl?.abort())
 
 <template>
   <section
-    class="relative flex min-h-0 flex-col overflow-hidden rounded-[32px] border bg-panel transition-[border-color,box-shadow] duration-300 dark:border-dashed dark:border-line-2 dark:bg-transparent"
+    class="relative flex min-h-0 flex-col overflow-hidden rounded-[28px] border bg-panel transition-[border-color,box-shadow] duration-300 dark:border-dashed dark:border-line-2 dark:bg-transparent sm:rounded-[32px]"
     :class="dragging ? 'border-signal shadow-[0_0_0_6px_color-mix(in_oklab,var(--signal)_18%,transparent)]' : 'border-line'"
     @pointerdown="emit('engage')"
     @focusin="emit('engage')"
@@ -184,7 +184,7 @@ onBeforeUnmount(() => ctrl?.abort())
       class="pointer-events-none absolute -right-[0.04em] -top-[0.2em] select-none text-[clamp(150px,19vw,280px)] font-black leading-none text-transparent [-webkit-text-stroke:1.5px_var(--line)]"
       aria-hidden="true"
     >{{ t('door.send') }}</span>
-    <span class="num pointer-events-none absolute left-6 top-5 text-[11px] tracking-[0.2em] text-ink-3/70" aria-hidden="true">
+    <span class="num pointer-events-none absolute left-5 top-6 text-[11px] tracking-[0.2em] text-ink-3/70 sm:left-6" aria-hidden="true">
       B—02
     </span>
 
@@ -197,7 +197,7 @@ onBeforeUnmount(() => ctrl?.abort())
           role="tab"
           :aria-selected="mode === m"
           class="tip tip-b grid h-9 w-11 place-items-center rounded-full transition-colors"
-          :class="mode === m ? 'bg-panel text-ink shadow-[0_1px_4px_rgb(0_0_0/0.12)]' : 'text-ink-3 hover:text-ink'"
+          :class="[mode === m ? 'bg-panel text-ink shadow-[0_1px_4px_rgb(0_0_0/0.12)]' : 'text-ink-3 hover:text-ink', m === 'text' ? 'tip-r' : '']"
           :data-tip="m === 'file' ? t('send.file') : t('send.mode.text')"
           :aria-label="m === 'file' ? t('send.file') : t('send.mode.text')"
           @click="mode = m"
@@ -225,7 +225,7 @@ onBeforeUnmount(() => ctrl?.abort())
           <div class="rounded-[22px] bg-white p-2.5 shadow-[var(--shadow)] ring-1 ring-black/5">
             <QrCode :value="link" :size="128" />
           </div>
-          <div class="flex flex-col gap-2">
+          <div class="flex flex-col gap-2 max-sm:w-full max-sm:max-w-[240px]">
             <button class="btn btn-ink justify-start" @click="copy(receipt.code)"><Copy :size="16" />{{ t('send.copyCode') }}</button>
             <button class="btn btn-line justify-start" @click="copy(link)"><Link2 :size="16" />{{ t('send.copyLink') }}</button>
             <button v-if="receipt.kind === 'file'" class="btn btn-ghost justify-start" @click="copy(cliCommand(receipt.code))">
@@ -249,7 +249,7 @@ onBeforeUnmount(() => ctrl?.abort())
       <div v-else-if="mode === 'text'" class="relative flex flex-1 flex-col pb-6">
         <textarea
           v-model="text"
-          class="min-h-[200px] flex-1 resize-none bg-transparent py-2 font-mono text-[15px] leading-relaxed text-ink outline-none"
+          class="min-h-[200px] flex-1 resize-none bg-transparent py-2 font-mono text-base leading-relaxed text-ink outline-none sm:text-[15px]"
           :placeholder="t('send.text')"
           :aria-label="t('send.mode.text')"
           @keydown.meta.enter="send"
@@ -272,7 +272,7 @@ onBeforeUnmount(() => ctrl?.abort())
         <div class="relative">
           <FileGlyph :name="staged[0].file.name" size="lg" />
           <button
-            class="absolute -right-3 -top-3 grid size-8 place-items-center rounded-full border border-line bg-panel text-ink-2 shadow hover:text-ink"
+            class="absolute -right-3 -top-3 grid size-9 place-items-center rounded-full border border-line bg-panel text-ink-2 shadow hover:text-ink"
             :aria-label="t('send.remove')"
             @click="removeAt(0)"
           >
@@ -288,7 +288,7 @@ onBeforeUnmount(() => ctrl?.abort())
 
       <!-- staged: many -->
       <div v-else-if="staged.length" class="flex min-h-0 flex-1 flex-col py-2">
-        <ul class="min-h-0 flex-1 space-y-1.5 overflow-auto pr-1">
+        <ul class="min-h-0 max-h-[45dvh] flex-1 space-y-1.5 overflow-auto overscroll-contain pr-1 md:max-h-none">
           <li
             v-for="(p, i) in staged"
             :key="p.path"
@@ -331,14 +331,14 @@ onBeforeUnmount(() => ctrl?.abort())
           <span class="num text-[12px] text-ink-3">≤ {{ bytes(limits.uploadSize) }}</span>
           <button
             v-if="notice"
-            class="tip grid size-7 place-items-center rounded-full transition-colors"
+            class="tip tip-b grid size-9 place-items-center rounded-full transition-colors"
             :class="noticeOpen ? 'bg-ink text-paper' : 'text-ink-3 hover:bg-ink/6 hover:text-ink'"
-            :data-tip="t('send.notice')"
+            :data-tip="noticeOpen ? '' : t('send.notice')"
             :aria-label="t('send.notice')"
             :aria-expanded="noticeOpen"
             @click="noticeOpen = !noticeOpen"
           >
-            <ShieldCheck :size="14" />
+            <ShieldCheck :size="15" />
           </button>
         </div>
         <p v-if="noticeOpen" class="mt-3 max-w-[48ch] animate-fade text-center text-[12px] leading-relaxed text-ink-3">{{ notice }}</p>
@@ -348,33 +348,41 @@ onBeforeUnmount(() => ctrl?.abort())
     </div>
 
     <!-- footer -->
-    <div v-if="phase !== 'done' && !locked" class="relative z-10 flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-3 sm:px-5">
-      <ExpiryPicker v-model="expire" />
-      <span class="flex-1" />
-      <button class="btn btn-signal h-12 px-7 text-[15px]" :disabled="!canSend" @click="send">
-        {{ t('send.go') }}<ArrowUpRight :size="18" stroke-width="2.25" />
-      </button>
+    <div v-if="phase !== 'done' && !locked" class="relative z-10 border-t border-line px-3.5 py-3 sm:px-5">
+      <ExpiryPicker v-model="expire">
+        <template #action>
+          <button class="btn btn-signal h-12 w-full px-6 text-[15px] sm:px-7" :disabled="!canSend" @click="send">
+            {{ t('send.go') }}<ArrowUpRight :size="18" stroke-width="2.25" />
+          </button>
+        </template>
+      </ExpiryPicker>
     </div>
 
     <HistoryShelf v-if="phase !== 'done' && !locked" :items="history.sent" class="pt-3" @open="showReceipt" @clear="history.clear('sent')" />
 
     <!-- progress: the door fills up -->
     <Transition name="fade">
-      <div v-if="phase === 'uploading' || phase === 'packing'" class="absolute inset-0 z-30 overflow-hidden rounded-[32px] bg-paper/90 backdrop-blur-sm">
+      <div v-if="phase === 'uploading' || phase === 'packing'" class="absolute inset-0 z-30 overflow-hidden rounded-[28px] bg-paper/90 backdrop-blur-sm sm:rounded-[32px]">
         <div
           class="absolute inset-x-0 bottom-0 bg-signal transition-[height] duration-300 ease-out"
           :style="{ height: `${phase === 'packing' ? 6 : Math.max(pct, 2)}%` }"
         />
-        <div class="relative grid h-full place-items-center text-ink">
+        <div class="relative grid h-full place-items-center">
           <div class="text-center">
-            <p class="num text-[clamp(64px,9vw,120px)] font-semibold leading-none tracking-tight">
+            <p
+              class="num text-[clamp(64px,9vw,120px)] font-semibold leading-none tracking-tight transition-colors duration-200"
+              :class="phase === 'uploading' && pct >= 50 ? 'text-on-signal' : 'text-ink'"
+            >
               {{ phase === 'packing' ? '···' : Math.floor(pct) }}<span v-if="phase !== 'packing'" class="text-[0.4em] align-top">%</span>
             </p>
-            <p class="num mt-4 text-sm text-ink/70">
+            <p
+              class="num mt-4 text-sm transition-colors duration-200"
+              :class="phase === 'uploading' && pct >= 42 ? 'text-on-signal/80' : 'text-ink/70'"
+            >
               <template v-if="phase === 'packing'">{{ t('send.packing') }}</template>
               <template v-else>{{ bytes(progress.loaded) }} / {{ bytes(progress.total) }} · {{ bytes(progress.speed) }}/s</template>
             </p>
-            <button class="btn btn-ink mt-8" @click="cancel"><X :size="16" />{{ t('cancel') }}</button>
+            <button class="btn mt-8 bg-[#121211] text-[#efeee9] ring-1 ring-white/15 hover:bg-[#222220]" @click="cancel"><X :size="16" />{{ t('cancel') }}</button>
           </div>
         </div>
       </div>

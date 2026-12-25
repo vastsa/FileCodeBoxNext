@@ -10,15 +10,34 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') open.value = false
 }
 
+let prevOverflow = ''
+
+function lockScroll() {
+  prevOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+}
+
+function unlockScroll() {
+  document.body.style.overflow = prevOverflow
+}
+
 watch(
   open,
   (v) => {
-    if (v) window.addEventListener('keydown', onKey)
-    else window.removeEventListener('keydown', onKey)
+    if (v) {
+      window.addEventListener('keydown', onKey)
+      lockScroll()
+    } else {
+      window.removeEventListener('keydown', onKey)
+      unlockScroll()
+    }
   },
   { immediate: true },
 )
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  unlockScroll()
+})
 </script>
 
 <template>
@@ -29,12 +48,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <Transition name="sheet">
       <aside
         v-if="open"
-        class="fixed inset-y-0 right-0 z-50 flex flex-col border-l border-line bg-paper shadow-[var(--shadow)] sm:inset-y-2 sm:right-2 sm:rounded-[28px] sm:border"
+        class="fixed inset-y-0 right-0 z-50 flex flex-col border-l border-line bg-paper pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-[var(--shadow)] sm:inset-y-2 sm:right-2 sm:rounded-[28px] sm:border sm:py-0"
         :class="width"
         role="dialog"
         aria-modal="true"
       >
-        <button class="icon-btn absolute right-3 top-3 z-10" :aria-label="t('close')" @click="open = false">
+        <button class="icon-btn absolute right-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-10 sm:top-3" :aria-label="t('close')" @click="open = false">
           <X :size="18" />
         </button>
         <slot />

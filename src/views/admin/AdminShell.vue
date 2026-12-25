@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, FolderTree, HardDrive, LayoutGrid, LogOut, Monitor, Moon, Search, Settings2, Store, Sun } from '@lucide/vue'
+import { Activity, FolderTree, HardDrive, Languages, LayoutGrid, LogOut, Monitor, Moon, Search, Settings2, Store, Sun } from '@lucide/vue'
 import LogoMark from '@/components/LogoMark.vue'
 import CommandPalette from './CommandPalette.vue'
 import { admin } from '@/lib/api'
 import { prefs } from '@/stores/prefs'
 import { session } from '@/stores/session'
+import { site } from '@/stores/site'
 import { ui } from '@/stores/ui'
 import { t } from '@/lib/i18n'
 
@@ -54,24 +55,38 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           v-for="item in nav"
           :key="item.name"
           :to="{ name: item.name }"
-          class="tip group relative grid size-12 place-items-center rounded-2xl transition-colors [&::after]:!bottom-auto [&::after]:!left-[calc(100%+10px)] [&::after]:!top-1/2 [&::after]:!-translate-y-1/2 [&::after]:!translate-x-0"
+          class="tip tip-right group relative grid size-12 place-items-center rounded-2xl transition-colors"
           :class="route.name === item.name ? 'bg-ink text-paper' : 'text-ink-2 hover:bg-ink/6 hover:text-ink'"
           :data-tip="item.label"
           :aria-label="item.label"
+          :aria-current="route.name === item.name ? 'page' : undefined"
         >
           <component :is="item.icon" :size="20" />
           <span v-if="route.name === item.name" class="absolute -left-[14px] h-5 w-1 rounded-full bg-signal" />
         </RouterLink>
       </nav>
       <div class="mt-auto flex flex-col gap-1.5">
-        <button class="icon-btn size-11" :aria-label="t('a.search')" @click="ui.palette = true"><Search :size="19" /></button>
-        <button class="icon-btn size-11" :aria-label="t(`theme.${prefs.theme}`)" @click="prefs.cycleTheme()"><component :is="themeIcon" :size="19" /></button>
-        <RouterLink to="/" class="icon-btn size-11" :aria-label="t('a.site')"><Store :size="19" /></RouterLink>
-        <button class="icon-btn size-11 hover:!text-bad" :aria-label="t('a.logout')" @click="logout"><LogOut :size="19" /></button>
+        <button class="icon-btn tip tip-right size-11" :data-tip="t('a.search')" :aria-label="t('a.search')" @click="ui.palette = true"><Search :size="19" /></button>
+        <button class="icon-btn tip tip-right size-11" :data-tip="t('lang')" :aria-label="t('lang')" @click="prefs.toggleLang()"><Languages :size="19" /></button>
+        <button class="icon-btn tip tip-right size-11" :data-tip="t(`theme.${prefs.theme}`)" :aria-label="t(`theme.${prefs.theme}`)" @click="prefs.cycleTheme()"><component :is="themeIcon" :size="19" /></button>
+        <RouterLink to="/" class="icon-btn tip tip-right size-11" :data-tip="t('a.site')" :aria-label="t('a.site')"><Store :size="19" /></RouterLink>
+        <button class="icon-btn tip tip-right size-11 hover:!text-bad" :data-tip="t('a.logout')" :aria-label="t('a.logout')" @click="logout"><LogOut :size="19" /></button>
       </div>
     </aside>
 
-    <main class="mx-auto max-w-[1480px] px-4 pb-28 pt-6 sm:px-6 md:pb-12 md:pt-5 lg:px-10">
+    <!-- mobile header -->
+    <header class="flex min-h-14 items-center gap-1 px-4 pt-[env(safe-area-inset-top)] md:hidden">
+      <RouterLink :to="{ name: 'overview' }" class="mr-auto flex min-w-0 items-center gap-2 rounded-lg">
+        <LogoMark :size="26" />
+        <span class="truncate text-[14px] font-semibold tracking-tight">{{ site.config?.name?.split(/\s+-\s+/)[0] || 'FileCodeBox' }}</span>
+      </RouterLink>
+      <button class="icon-btn size-9" :aria-label="t('lang')" @click="prefs.toggleLang()"><Languages :size="18" /></button>
+      <button class="icon-btn size-9" :aria-label="t(`theme.${prefs.theme}`)" @click="prefs.cycleTheme()"><component :is="themeIcon" :size="18" /></button>
+      <RouterLink to="/" class="icon-btn size-9" :aria-label="t('a.site')"><Store :size="18" /></RouterLink>
+      <button class="icon-btn size-9 hover:!text-bad" :aria-label="t('a.logout')" @click="logout"><LogOut :size="18" /></button>
+    </header>
+
+    <main class="mx-auto max-w-[1480px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 md:pb-12 md:pt-5 lg:px-10">
       <div class="mb-3 hidden justify-end md:flex">
         <button
           class="flex h-10 items-center gap-2 rounded-full border border-line bg-panel pl-3.5 pr-2 text-[13px] text-ink-3 transition-colors hover:border-line-2 hover:text-ink"
@@ -90,18 +105,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </main>
 
     <!-- mobile tabs -->
-    <nav class="fixed inset-x-3 bottom-3 z-30 flex items-center justify-around rounded-full border border-line bg-panel/90 p-1.5 shadow-[var(--shadow)] backdrop-blur md:hidden">
+    <nav class="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-[420px] items-center justify-around rounded-full border border-line bg-panel/95 p-1.5 shadow-[var(--shadow)] backdrop-blur-md dark:border-line-2 md:hidden">
       <RouterLink
         v-for="item in nav"
         :key="item.name"
         :to="{ name: item.name }"
-        class="grid size-12 place-items-center rounded-full transition-colors"
+        class="grid size-11 place-items-center rounded-full transition-colors sm:size-12"
         :class="route.name === item.name ? 'bg-ink text-paper' : 'text-ink-2'"
         :aria-label="item.label"
+        :aria-current="route.name === item.name ? 'page' : undefined"
       >
         <component :is="item.icon" :size="20" />
       </RouterLink>
-      <button class="grid size-12 place-items-center rounded-full text-ink-2" :aria-label="t('a.search')" @click="ui.palette = true">
+      <button class="grid size-11 place-items-center rounded-full text-ink-2 sm:size-12" :aria-label="t('a.search')" @click="ui.palette = true">
         <Search :size="20" />
       </button>
     </nav>

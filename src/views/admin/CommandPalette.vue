@@ -15,6 +15,7 @@ import {
   Search,
   Settings2,
   Store,
+  X,
 } from '@lucide/vue'
 import FileGlyph from '@/components/FileGlyph.vue'
 import { admin, type AdminFile } from '@/lib/api'
@@ -101,10 +102,25 @@ watch(q, (v) => {
   }, 220)
 })
 
+let prevOverflow = ''
+
+function lockScroll() {
+  prevOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+}
+
+function unlockScroll() {
+  document.body.style.overflow = prevOverflow
+}
+
 watch(
   () => ui.palette,
   async (open) => {
-    if (!open) return
+    if (!open) {
+      unlockScroll()
+      return
+    }
+    lockScroll()
     q.value = ''
     found.value = []
     index.value = 0
@@ -139,7 +155,10 @@ watch(index, async () => {
   document.querySelector('[data-cmd-active="true"]')?.scrollIntoView({ block: 'nearest' })
 })
 
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  if (ui.palette) unlockScroll()
+})
 </script>
 
 <template>
@@ -150,9 +169,10 @@ onBeforeUnmount(() => clearTimeout(timer))
     <Transition name="pop">
       <div
         v-if="ui.palette"
-        class="fixed inset-x-3 top-[12vh] z-[61] mx-auto flex max-h-[70vh] max-w-[620px] flex-col overflow-hidden rounded-[26px] border border-line bg-paper shadow-[var(--shadow)]"
+        class="fixed inset-x-3 top-[calc(1rem+env(safe-area-inset-top))] z-[61] mx-auto flex max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-[620px] flex-col overflow-hidden rounded-[26px] border border-line bg-paper shadow-[var(--shadow)] dark:border-line-2 sm:top-[12vh] sm:max-h-[70vh]"
         role="dialog"
         aria-modal="true"
+        :aria-label="t('a.search')"
       >
         <label class="flex h-16 shrink-0 items-center gap-3 border-b border-line px-5">
           <LoaderCircle v-if="searching" :size="20" class="animate-spin text-ink-3" />
@@ -166,9 +186,12 @@ onBeforeUnmount(() => clearTimeout(timer))
             aria-expanded="true"
             @keydown="onKey"
           />
-          <span class="kbd">esc</span>
+          <span class="kbd hidden sm:inline-grid">esc</span>
+          <button type="button" class="icon-btn -mr-2 size-9 sm:hidden" :aria-label="t('close')" @click.prevent="ui.palette = false">
+            <X :size="18" />
+          </button>
         </label>
-        <ul class="min-h-0 flex-1 overflow-auto p-2" role="listbox">
+        <ul class="min-h-0 flex-1 overflow-auto overscroll-contain p-2" role="listbox">
           <li
             v-for="(cmd, i) in results"
             :key="cmd.id"

@@ -310,7 +310,7 @@ const segOff = 'text-ink-3 hover:text-ink'
         :key="s"
         :to="{ name: 'settings', params: { section: s } }"
         replace
-        class="relative flex h-9 shrink-0 items-center rounded-full px-4 text-[13px] font-medium transition-colors"
+        class="relative flex h-9 shrink-0 items-center rounded-full px-3 text-[13px] font-medium transition-colors sm:px-4"
         :class="section === s ? segOn : segOff"
       >
         {{ t(`st.${s}`) }}
@@ -330,7 +330,7 @@ const segOff = 'text-ink-3 hover:text-ink'
         <button
           v-for="b in BACKENDS"
           :key="b.value"
-          class="flex h-28 flex-col items-start justify-between rounded-[22px] border p-4 text-left transition-colors"
+          class="flex h-24 flex-col items-start justify-between rounded-[22px] border p-4 text-left transition-colors last:max-sm:col-span-2 sm:h-28"
           :class="draft.file_storage === b.value ? 'border-ink bg-ink text-paper' : 'border-line bg-panel hover:border-ink/30'"
           :aria-pressed="draft.file_storage === b.value"
           @click="set('file_storage', b.value)"
@@ -345,7 +345,7 @@ const segOff = 'text-ink-3 hover:text-ink'
         <RotateCw :size="14" />{{ t('st.restart') }}
       </p>
 
-      <div class="rounded-[26px] border border-line bg-panel px-5 sm:px-7">
+      <div class="rounded-[26px] border border-line bg-panel px-4 sm:px-7">
         <div
           v-for="f in visible"
           :key="f.key"
@@ -466,7 +466,7 @@ const segOff = 'text-ink-3 hover:text-ink'
               max="1"
               step="0.05"
               :value="num(f.key)"
-              class="w-56 accent-[var(--signal)]"
+              class="min-w-0 max-w-56 flex-1 accent-[var(--signal)]"
               @input="set(f.key, Number(val($event)))"
             />
             <span class="num w-12 text-[13px]">{{ Math.round(num(f.key) * 100) }}%</span>
@@ -505,7 +505,7 @@ const segOff = 'text-ink-3 hover:text-ink'
             <span
               v-for="item in arr(f.key)"
               :key="item"
-              class="num inline-flex h-8 items-center gap-1 rounded-full bg-ink pl-3 pr-1 text-[13px] text-paper"
+              class="num inline-flex h-9 items-center gap-1 rounded-full bg-ink pl-3 pr-1 text-[13px] text-paper sm:h-8"
             >
               {{ item }}
               <button
@@ -521,7 +521,7 @@ const segOff = 'text-ink-3 hover:text-ink'
               <input
                 :id="`f-${f.key}`"
                 v-model="listInput[f.key]"
-                class="num h-8 w-40 rounded-full border border-dashed border-line-2 bg-transparent pl-3 pr-8 text-[13px] outline-none focus:border-ink/40"
+                class="num h-9 w-40 rounded-full border border-dashed border-line-2 bg-transparent pl-3 pr-8 text-base outline-none focus:border-ink/40 sm:h-8 sm:text-[13px]"
                 :placeholder="f.placeholder"
                 @keydown.enter.prevent="addItem(f.key)"
                 @blur="addItem(f.key)"
@@ -537,7 +537,7 @@ const segOff = 'text-ink-3 hover:text-ink'
               :value="num(f.key)"
               type="number"
               min="1"
-              class="field num w-24"
+              class="field num w-20 sm:w-24"
               @change="set(f.key, Math.max(1, Math.round(Number(val($event)) || 1)))"
             />
             <span>{{ t('unit.times') }} /</span>
@@ -545,7 +545,7 @@ const segOff = 'text-ink-3 hover:text-ink'
               :value="num(f.pair)"
               type="number"
               min="1"
-              class="field num w-24"
+              class="field num w-20 sm:w-24"
               :aria-label="t('unit.minute.long')"
               @change="set(f.pair, Math.max(1, Math.round(Number(val($event)) || 1)))"
             />
@@ -567,7 +567,7 @@ const segOff = 'text-ink-3 hover:text-ink'
             <input
               :id="`f-${f.key}`"
               :value="str(f.key)"
-              class="field num h-9 w-44 rounded-full text-[13px]"
+              class="field num h-9 w-full rounded-full text-[13px] sm:w-44"
               placeholder="themes/2026"
               :aria-label="t('st.custom')"
               @change="set(f.key, val($event).trim())"
@@ -578,8 +578,8 @@ const segOff = 'text-ink-3 hover:text-ink'
 
       <!-- MCP -->
       <div v-if="section === 'mcp'" class="mt-4 space-y-3">
-        <div class="flex items-center gap-3 rounded-[22px] border border-line bg-panel p-3 pl-5">
-          <span class="text-[13px] font-medium text-ink-2">{{ t('mcp.endpoint') }}</span>
+        <div class="flex items-center gap-3 rounded-[22px] border border-line bg-panel p-3 pl-4 sm:pl-5">
+          <span class="shrink-0 text-[13px] font-medium text-ink-2">{{ t('mcp.endpoint') }}</span>
           <code class="num min-w-0 flex-1 truncate text-[14px]">{{ mcpUrl }}</code>
           <button class="icon-btn size-9" :aria-label="t('copy')" @click="copy(mcpUrl)"><Copy :size="16" /></button>
         </div>
@@ -608,19 +608,19 @@ const segOff = 'text-ink-3 hover:text-ink'
     <!-- save bar -->
     <Teleport to="body">
       <Transition name="pop">
-        <div v-if="dirtyKeys.length" class="fixed inset-x-0 bottom-20 z-30 flex justify-center px-3 md:bottom-6 md:pl-[76px]">
-          <div class="flex items-center gap-1 rounded-full bg-ink p-1.5 pl-5 text-paper shadow-[var(--shadow)]">
-            <span class="num pr-2 text-[13px] font-semibold">{{ t('st.changes', { n: dirtyKeys.length }) }}</span>
-            <button class="h-9 rounded-full px-4 text-[13px] text-paper/75 transition-colors hover:bg-paper/12 hover:text-paper" @click="discard">
+        <div v-if="dirtyKeys.length" class="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 flex justify-center px-3 md:bottom-6 md:pl-[76px]">
+          <div class="flex max-w-full items-center gap-1 rounded-full bg-ink p-1.5 pl-3.5 text-paper shadow-[var(--shadow)] sm:pl-5">
+            <span class="num shrink-0 pr-2 text-[13px] font-semibold">{{ t('st.changes', { n: dirtyKeys.length }) }}</span>
+            <button class="h-9 shrink-0 rounded-full px-4 text-[13px] text-paper/75 transition-colors hover:bg-paper/12 hover:text-paper" @click="discard">
               {{ t('st.discard') }}
             </button>
             <button
-              class="flex h-9 items-center gap-1.5 rounded-full bg-signal px-5 text-[13px] font-semibold text-on-signal transition active:scale-95 disabled:opacity-60"
+              class="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-signal px-5 text-[13px] font-semibold text-on-signal transition active:scale-95 disabled:opacity-60"
               :disabled="saving"
               @click="save"
             >
               <LoaderCircle v-if="saving" :size="15" class="animate-spin" />{{ t('save') }}
-              <span class="kbd !border-black/20 !text-black/50">⌘S</span>
+              <span class="kbd hidden !border-black/20 !text-black/50 sm:inline-grid">⌘S</span>
             </button>
           </div>
         </div>

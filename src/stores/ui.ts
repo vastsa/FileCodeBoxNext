@@ -22,6 +22,7 @@ export interface DialogState {
 }
 
 let seq = 0
+const timers = new Map<number, number>()
 
 export const ui = reactive({
   toasts: [] as Toast[],
@@ -36,13 +37,46 @@ export const ui = reactive({
   palette: false,
 })
 
+function scheduleDismiss(id: number, delay: number) {
+  const prev = timers.get(id)
+  if (prev !== undefined) window.clearTimeout(prev)
+  timers.set(
+    id,
+    window.setTimeout(() => dismiss(id), delay),
+  )
+}
+
 export function toast(text: string, tone: Tone = 'info', action?: Toast['action']) {
+  const delay = action ? 6000 : tone === 'bad' ? 4500 : 3000
+  if (!action) {
+    const existing = ui.toasts.find((t) => !t.action && t.text === text && t.tone === tone)
+    if (existing) {
+      scheduleDismiss(existing.id, delay)
+      return
+    }
+  }
   const id = ++seq
-  ui.toasts = [...ui.toasts.slice(-3), { id, tone, text, action }]
-  setTimeout(() => dismiss(id), action ? 6000 : 3200)
+  const next = [...ui.toasts, { id, tone, text, action }]
+  if (next.length > 4) {
+    const evicted = next.splice(0, next.length - 4)
+    for (const item of evicted) {
+      const timer = timers.get(item.id)
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        timers.delete(item.id)
+      }
+    }
+  }
+  ui.toasts = next
+  scheduleDismiss(id, delay)
 }
 
 export function dismiss(id: number) {
+  const timer = timers.get(id)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    timers.delete(id)
+  }
   ui.toasts = ui.toasts.filter((t) => t.id !== id)
 }
 

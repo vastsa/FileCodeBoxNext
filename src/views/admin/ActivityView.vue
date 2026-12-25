@@ -113,19 +113,27 @@ const clickable = (a: Activity) => (a.target_type === 'file' && a.target_id != n
       </button>
     </div>
 
-    <div class="mt-8 space-y-10">
+    <div v-if="!res && loading" class="mt-8 overflow-hidden rounded-[24px] border border-line bg-panel">
+      <div v-for="i in 5" :key="i" class="flex items-center gap-3 border-t border-line px-4 py-3.5 first:border-t-0">
+        <span class="h-3.5 w-11 shrink-0 animate-pulse rounded bg-sunk" />
+        <span class="size-8 shrink-0 animate-pulse rounded-full bg-sunk sm:size-9" />
+        <span class="h-4 flex-1 animate-pulse rounded bg-sunk" />
+      </div>
+    </div>
+
+    <div v-else class="mt-8 space-y-10">
       <section v-for="g in groups" :key="g.key" class="grid gap-4 md:grid-cols-[140px_minmax(0,1fr)]">
         <h2 class="num text-[clamp(22px,2.2vw,30px)] font-semibold leading-none tracking-tight md:sticky md:top-6 md:self-start">{{ g.label }}</h2>
         <ol class="overflow-hidden rounded-[24px] border border-line bg-panel">
           <li
             v-for="a in g.items"
             :key="a.id"
-            class="flex items-center gap-3.5 border-t border-line px-4 py-3 first:border-t-0"
+            class="flex items-center gap-2.5 border-t border-line px-3 py-3 first:border-t-0 sm:gap-3.5 sm:px-4"
             :class="clickable(a) ? 'cursor-pointer transition-colors hover:bg-ink/[0.03]' : ''"
             @click="open(a)"
           >
             <span class="num w-11 shrink-0 text-[12px] text-ink-3">{{ clock(a.created_at) }}</span>
-            <span class="grid size-9 shrink-0 place-items-center rounded-full" :class="tones[activityTone(a.action)]">
+            <span class="grid size-8 shrink-0 place-items-center rounded-full sm:size-9" :class="tones[activityTone(a.action)]">
               <component :is="icons[a.target_type] || ActivityIcon" :size="16" />
             </span>
             <span class="min-w-0 flex-1">

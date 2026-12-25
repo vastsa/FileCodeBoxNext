@@ -35,7 +35,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 </script>
 
 <template>
-  <span class="inline-flex gap-[clamp(4px,0.6vw,10px)]" role="text" :aria-label="text">
+  <span class="inline-flex max-w-full flex-wrap justify-center gap-[clamp(4px,0.6vw,10px)]" role="text" :aria-label="text">
     <span
       v-for="(c, i) in shown"
       :key="i"

@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, Eye, EyeOff, LoaderCircle } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Languages, LoaderCircle, Monitor, Moon, Sun } from '@lucide/vue'
 import LogoMark from '@/components/LogoMark.vue'
 import { admin } from '@/lib/api'
 import { ApiError } from '@/lib/http'
+import { prefs } from '@/stores/prefs'
 import { session } from '@/stores/session'
 import { site } from '@/stores/site'
 import { t } from '@/lib/i18n'
 
 const route = useRoute()
 const router = useRouter()
+const themeIcon = computed(() => ({ system: Monitor, light: Sun, dark: Moon })[prefs.theme])
 const password = ref('')
 const reveal = ref(false)
 const loading = ref(false)
@@ -65,10 +67,16 @@ onMounted(() => input.value?.focus())
     </div>
 
     <!-- the lock -->
-    <div class="relative flex flex-col px-6 py-6 sm:px-12">
-      <RouterLink to="/" class="icon-btn -ml-2 self-start" :aria-label="t('a.site')"><ArrowLeft :size="20" /></RouterLink>
+    <div class="relative flex flex-col px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-[calc(1.5rem+env(safe-area-inset-top))] sm:px-12">
+      <div class="flex items-center justify-between gap-2">
+        <RouterLink to="/" class="icon-btn -ml-2" :aria-label="t('a.site')"><ArrowLeft :size="20" /></RouterLink>
+        <div class="flex items-center gap-1">
+          <button type="button" class="icon-btn size-9" :aria-label="t('lang')" @click="prefs.toggleLang()"><Languages :size="18" /></button>
+          <button type="button" class="icon-btn -mr-2 size-9" :aria-label="t(`theme.${prefs.theme}`)" @click="prefs.cycleTheme()"><component :is="themeIcon" :size="18" /></button>
+        </div>
+      </div>
 
-      <form class="m-auto w-full max-w-[360px] py-16" @submit.prevent="submit">
+      <form class="m-auto w-full max-w-[360px] py-10 sm:py-16" @submit.prevent="submit">
         <LogoMark :size="52" />
         <h1 class="mt-8 text-[34px] font-semibold leading-tight tracking-tight">
           {{ site.config?.name?.split(/\s+-\s+/)[0] || 'FileCodeBox' }}
@@ -106,7 +114,7 @@ onMounted(() => input.value?.focus())
             </button>
           </span>
         </label>
-        <p class="mt-3 h-5 text-sm text-bad" role="alert">{{ error }}</p>
+        <p class="mt-3 min-h-5 text-sm leading-snug text-bad" role="alert">{{ error }}</p>
       </form>
 
       <p v-if="site.version" class="num text-[11px] text-ink-3">v{{ site.version }}</p>

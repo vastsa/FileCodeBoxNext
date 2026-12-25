@@ -74,14 +74,14 @@ const toneDot: Record<string, string> = { bad: 'bg-bad', signal: 'bg-signal', in
       <!-- shares -->
       <RouterLink
         :to="{ name: 'files' }"
-        class="group col-span-2 flex min-h-[236px] animate-rise flex-col justify-between rounded-[28px] bg-door p-6 text-on-door sm:p-7"
+        class="group col-span-2 flex min-h-[196px] animate-rise flex-col justify-between rounded-[28px] bg-door p-5 text-on-door sm:min-h-[236px] sm:p-7"
       >
         <div class="flex items-center justify-between">
           <span class="eyebrow !text-on-door/45">{{ t('o.shares') }}</span>
           <ArrowUpRight :size="20" class="opacity-30 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
         </div>
         <div>
-          <p class="num text-[clamp(64px,7.4vw,108px)] font-semibold leading-[0.85] tracking-[-0.04em]">
+          <p class="num text-[clamp(48px,12vw,108px)] font-semibold leading-[0.85] tracking-[-0.04em] md:text-[clamp(64px,7.4vw,108px)]">
             {{ d.active_count }}<span class="ml-2 text-[0.32em] tracking-normal text-on-door/35">/ {{ d.total_files }}</span>
           </p>
           <div class="mt-6 flex h-1.5 overflow-hidden rounded-full bg-white/8">
@@ -96,10 +96,10 @@ const toneDot: Record<string, string> = { bad: 'bg-bad', signal: 'bg-signal', in
       </RouterLink>
 
       <!-- storage -->
-      <section class="card flex min-h-[236px] animate-rise flex-col justify-between p-6 [animation-delay:60ms]">
+      <section class="card flex min-h-[148px] animate-rise flex-col justify-between p-4 [animation-delay:60ms] sm:min-h-[210px] sm:p-6 lg:min-h-[236px]">
         <span class="eyebrow">{{ t('o.storage') }}</span>
         <div>
-          <p class="num text-[clamp(46px,4.8vw,68px)] font-semibold leading-none tracking-[-0.03em]">
+          <p class="num text-[clamp(32px,8vw,68px)] font-semibold leading-none tracking-[-0.03em] md:text-[clamp(46px,4.8vw,68px)]">
             {{ storage[0] }}<span class="ml-1 text-[0.36em] tracking-normal text-ink-3">{{ storage[1] }}</span>
           </p>
           <p class="num mt-3 text-[12px] uppercase tracking-wider text-ink-3">{{ d.storage_backend }}</p>
@@ -107,12 +107,12 @@ const toneDot: Record<string, string> = { bad: 'bg-bad', signal: 'bg-signal', in
       </section>
 
       <!-- today -->
-      <section class="card flex min-h-[236px] animate-rise flex-col justify-between p-6 [animation-delay:120ms]">
+      <section class="card flex min-h-[148px] animate-rise flex-col justify-between p-4 [animation-delay:120ms] sm:min-h-[210px] sm:p-6 lg:min-h-[236px]">
         <span class="eyebrow">{{ t('o.today') }}</span>
         <div>
-          <p class="num text-[clamp(46px,4.8vw,68px)] font-semibold leading-none tracking-[-0.03em]">{{ d.today_count }}</p>
+          <p class="num text-[clamp(32px,8vw,68px)] font-semibold leading-none tracking-[-0.03em] md:text-[clamp(46px,4.8vw,68px)]">{{ d.today_count }}</p>
           <p
-            class="num mt-3 flex items-center gap-1 text-[12px]"
+            class="num mt-3 flex flex-wrap items-center gap-1 text-[12px]"
             :class="delta > 0 ? 'text-ok' : delta < 0 ? 'text-bad' : 'text-ink-3'"
             :title="t('o.vsYesterday')"
           >
@@ -147,12 +147,19 @@ const toneDot: Record<string, string> = { bad: 'bg-bad', signal: 'bg-signal', in
           />
           <span v-if="!severity.length" class="flex-1 rounded-full bg-sunk" />
         </div>
+        <div v-if="severity.length" class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-2">
+          <span v-for="s in severity" :key="s.key" class="inline-flex items-center gap-1.5">
+            <span class="size-1.5 rounded-full" :class="s.cls" />
+            <span>{{ s.label }}</span>
+            <b class="num font-semibold text-ink">{{ s.n }}</b>
+          </span>
+        </div>
         <div class="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
           <RouterLink
             v-for="tile in tiles"
             :key="tile.label"
             :to="{ name: 'files', query: tile.query }"
-            class="group rounded-2xl bg-sunk/70 p-3.5 transition-colors hover:bg-sunk"
+            class="group rounded-2xl bg-sunk/70 p-3.5 transition-colors last:max-sm:col-span-2 hover:bg-sunk"
           >
             <span class="flex items-center gap-1.5 text-[12px] text-ink-2">
               <span class="size-1.5 rounded-full" :class="tile.dot" />{{ tile.label }}
@@ -163,17 +170,17 @@ const toneDot: Record<string, string> = { bad: 'bg-bad', signal: 'bg-signal', in
       </section>
 
       <!-- pickups -->
-      <section class="card flex min-h-[200px] animate-rise flex-col justify-between p-6 [animation-delay:240ms]">
+      <section class="card flex min-h-[148px] animate-rise flex-col justify-between p-4 [animation-delay:240ms] sm:min-h-[200px] sm:p-6">
         <span class="eyebrow">{{ t('o.pickups') }}</span>
-        <p class="num text-[clamp(46px,4.8vw,68px)] font-semibold leading-none tracking-[-0.03em]">{{ compact(d.used_count) }}</p>
+        <p class="num text-[clamp(32px,8vw,68px)] font-semibold leading-none tracking-[-0.03em] md:text-[clamp(46px,4.8vw,68px)]">{{ compact(d.used_count) }}</p>
       </section>
 
       <!-- types -->
-      <section class="card min-h-[200px] animate-rise p-6 [animation-delay:300ms]">
+      <section class="card min-h-[148px] animate-rise p-4 [animation-delay:300ms] sm:min-h-[200px] sm:p-6">
         <span class="eyebrow">{{ t('o.types') }}</span>
         <ul class="mt-4 space-y-2.5">
-          <li v-for="s in d.top_suffixes.slice(0, 5)" :key="s.suffix" class="flex items-center gap-3">
-            <span class="num w-12 shrink-0 truncate text-[12px] text-ink-2">{{ (s.suffix || '—').replace(/^\./, '') }}</span>
+          <li v-for="s in d.top_suffixes.slice(0, 5)" :key="s.suffix" class="flex items-center gap-2 sm:gap-3">
+            <span class="num w-10 shrink-0 truncate text-[12px] text-ink-2 sm:w-12">{{ (s.suffix || '—').replace(/^\./, '') }}</span>
             <span class="h-2 flex-1 overflow-hidden rounded-full bg-sunk">
               <span class="block h-full rounded-full bg-ink transition-[width] duration-700" :style="{ width: `${(s.count / maxSuffix) * 100}%` }" />
             </span>
@@ -215,10 +222,12 @@ const toneDot: Record<string, string> = { bad: 'bg-bad', signal: 'bg-signal', in
         </div>
         <div v-for="a in d.recent_activities" :key="a.id" class="flex items-center gap-3 rounded-2xl px-3 py-2.5">
           <span class="ml-1 size-2 shrink-0 rounded-full" :class="toneDot[activityTone(a.action)]" />
-          <span class="min-w-0 flex-1 truncate text-[14px]">
-            <b class="font-medium">{{ activityLabel(a.action) }}</b>
-            <span class="ml-1.5 text-ink-2">{{ a.target_name }}</span>
-            <span v-if="activityDetail(a)" class="ml-1.5 text-ink-3">· {{ activityDetail(a) }}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-[14px]">
+              <b class="font-medium">{{ activityLabel(a.action) }}</b>
+              <span v-if="a.target_name" class="ml-1.5 text-ink-2">{{ a.target_name }}</span>
+            </span>
+            <span v-if="activityDetail(a)" class="block truncate text-[12px] text-ink-3">{{ activityDetail(a) }}</span>
           </span>
           <span v-if="a.count > 1" class="num rounded-md bg-sunk px-1.5 text-[11px] font-semibold">×{{ a.count }}</span>
           <span class="num shrink-0 text-[12px] text-ink-3">{{ relative(a.created_at) }}</span>

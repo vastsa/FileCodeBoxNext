@@ -27,9 +27,10 @@ let autoTimer = 0
 const cells = computed(() => Math.max(5, code.value.length))
 const cellSize = computed(() => {
   const n = cells.value
-  if (n <= 6) return 'size-[clamp(54px,7.4vw,92px)] text-[clamp(28px,4.2vw,50px)] rounded-[clamp(14px,1.6vw,22px)]'
-  if (n <= 10) return 'size-[clamp(40px,4.6vw,64px)] text-[clamp(20px,2.6vw,34px)] rounded-[14px]'
-  return 'size-[clamp(28px,3vw,44px)] text-[clamp(15px,1.7vw,22px)] rounded-[10px]'
+  if (n <= 5) return 'size-[clamp(44px,16cqw,88px)] text-[clamp(22px,8.5cqw,48px)] rounded-[clamp(12px,3.6cqw,22px)]'
+  if (n === 6) return 'size-[clamp(38px,13.5cqw,76px)] text-[clamp(20px,7cqw,40px)] rounded-[clamp(10px,3cqw,18px)]'
+  if (n <= 10) return 'size-[clamp(34px,11cqw,58px)] text-[clamp(18px,5.5cqw,30px)] rounded-[12px]'
+  return 'size-[clamp(30px,9cqw,44px)] text-[clamp(15px,4.5cqw,22px)] rounded-[10px]'
 })
 
 function normalize(v: string) {
@@ -165,7 +166,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="relative flex min-h-0 flex-col overflow-hidden rounded-[32px] bg-door text-on-door"
+    class="relative flex min-h-0 flex-col overflow-hidden rounded-[28px] bg-door text-on-door sm:rounded-[32px]"
     @pointerdown="emit('engage')"
     @focusin="emit('engage')"
   >
@@ -180,8 +181,8 @@ onBeforeUnmount(() => {
 
     <!-- ── input ── -->
     <div v-if="!result" class="relative flex flex-1 flex-col items-center justify-center px-5 py-10">
-      <form class="flex w-full flex-col items-center" @submit.prevent="submit">
-        <label class="relative block cursor-text" :class="shaking ? 'animate-shake' : ''" @animationend="shaking = false">
+      <form class="@container flex w-full flex-col items-center" @submit.prevent="submit">
+        <label class="relative block max-w-full cursor-text" :class="shaking ? 'animate-shake' : ''" @animationend="shaking = false">
           <input
             ref="input"
             :value="code"
@@ -199,7 +200,11 @@ onBeforeUnmount(() => {
             @focus="focused = true"
             @blur="focused = false"
           />
-          <span class="flex gap-[clamp(6px,0.9vw,12px)]" aria-hidden="true">
+          <span
+            class="flex max-w-full justify-center gap-[clamp(5px,1.6cqw,12px)]"
+            :class="cells <= 6 ? 'flex-nowrap' : 'flex-wrap'"
+            aria-hidden="true"
+          >
             <span
               v-for="i in cells"
               :key="i"
@@ -233,15 +238,15 @@ onBeforeUnmount(() => {
           <ArrowRight v-else :size="26" stroke-width="2.25" />
         </button>
 
-        <p class="mt-5 h-5 text-center text-sm text-bad" role="alert">{{ error }}</p>
+        <p class="mt-5 min-h-5 max-w-[36ch] text-center text-sm leading-snug text-bad" role="alert">{{ error }}</p>
       </form>
     </div>
 
     <!-- ── parcel ── -->
     <div v-else class="relative flex min-h-0 flex-1 animate-rise flex-col px-5 pb-5 pt-5 sm:px-8 sm:pt-6">
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <button
-          class="group flex h-10 items-center gap-2 rounded-full bg-signal pl-4 pr-2.5 text-on-signal"
+          class="group flex h-10 shrink-0 items-center gap-2 rounded-full bg-signal pl-4 pr-2.5 text-on-signal"
           :aria-label="t('get.reset')"
           @click="reset"
         >
@@ -281,7 +286,7 @@ onBeforeUnmount(() => {
         <h2 class="mt-6 line-clamp-3 max-w-[30ch] break-all text-[clamp(20px,2.4vw,30px)] font-semibold leading-tight tracking-tight">
           {{ result.name }}
         </h2>
-        <div class="mt-8 flex items-center gap-2">
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-2">
           <button class="btn btn-signal h-14 px-8 text-base" @click="download">
             <Download :size="19" stroke-width="2.25" />{{ t('download') }}
           </button>

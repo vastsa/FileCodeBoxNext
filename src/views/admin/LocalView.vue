@@ -154,7 +154,10 @@ const counts = computed(() => {
         @click="openItem(it)"
         @keydown.enter="openItem(it)"
       >
-        <span class="num absolute right-4 top-3.5 text-[10px] tracking-widest opacity-30">{{ String(i + 1).padStart(2, '0') }}</span>
+        <span
+          class="num absolute right-4 top-3.5 text-[10px] tracking-widest opacity-30"
+          :class="it.type === 'file' ? 'transition-opacity md:group-hover:opacity-0' : ''"
+        >{{ String(i + 1).padStart(2, '0') }}</span>
         <Folder v-if="it.type === 'dir'" :size="26" class="text-signal" />
         <FileGlyph v-else :name="it.name" size="sm" />
         <div class="min-w-0">
@@ -163,7 +166,7 @@ const counts = computed(() => {
             <template v-if="it.size !== null">{{ bytes(it.size) }} · </template>{{ relative(it.ctime) }}
           </p>
         </div>
-        <div v-if="it.type === 'file'" class="absolute right-2.5 top-2.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        <div v-if="it.type === 'file'" class="absolute right-2.5 top-2.5 hidden gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 md:flex">
           <button class="grid size-8 place-items-center rounded-full bg-paper text-ink shadow ring-1 ring-line hover:bg-signal" :aria-label="t('l.share')" @click.stop="openItem(it)">
             <Share2 :size="14" />
           </button>
@@ -206,7 +209,7 @@ const counts = computed(() => {
           <button :aria-label="t('send.copyCode')" @click="copy(shared.code)">
             <FlapText :text="shared.code" cell="h-16 w-12 rounded-xl bg-ink text-paper text-[34px]" />
           </button>
-          <div class="flex items-center gap-4">
+          <div class="flex flex-wrap items-center gap-4">
             <div class="rounded-[20px] bg-white p-2 ring-1 ring-black/5"><QrCode :value="pickupLink(shared.code)" :size="112" /></div>
             <div class="flex flex-col gap-2">
               <button class="btn btn-sm btn-ink justify-start" @click="copy(shared.code)"><Copy :size="15" />{{ t('send.copyCode') }}</button>
