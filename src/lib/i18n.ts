@@ -209,6 +209,8 @@ const D = {
   'st.changes': ['{n} 项更改', '{n} change(s)'],
   'st.discard': ['撤销', 'Discard'],
   'st.restart': ['重启后生效', 'Applies after restart'],
+  'st.singleWorker': ['单 Worker 异步模式', 'Single-worker async'],
+  'st.legacy': ['旧版', 'Legacy'],
   'st.relogin': ['密码已更新，请重新登录', 'Password changed — sign in again'],
   'st.unlimited': ['不限', 'No limit'],
   'st.keepPassword': ['留空则不修改', 'Leave blank to keep'],

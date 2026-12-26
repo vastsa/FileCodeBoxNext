@@ -67,7 +67,7 @@ pnpm build:theme          # 输出到 ../FileCodeBox/themes/2026
 VITE_API_BASE=https://box.example.com pnpm build   # 输出到 dist/
 ```
 
-产物只包含 `index.html` 和 `assets/`，正好对应后端托管的路径；页面里的 `{{title}}`、`{{description}}` 等占位符由后端在返回页面时替换。
+产物只包含 `index.html` 和 `assets/`；`pnpm build:theme` 会使用 `VITE_BASE=/themes/2026/` 将资源路径隔离在 `/themes/2026/assets/` 下（避免切换主题时与其它主题串台或 404，后端同时保留 `/assets/*` 兼容旧主题）。页面里的 `{{title}}`、`{{description}}` 等占位符由后端在返回页面时替换。
 
 ## 结构
 

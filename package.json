@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "build:theme": "vue-tsc -b && vite build --outDir ../FileCodeBox/themes/2026 --emptyOutDir",
+    "build:theme": "vue-tsc -b && VITE_BASE=/themes/2026/ vite build --outDir ../FileCodeBox/themes/2026 --emptyOutDir",
     "preview": "vite preview",
     "type-check": "vue-tsc -b"
   },

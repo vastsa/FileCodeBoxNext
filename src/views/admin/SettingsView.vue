@@ -167,7 +167,6 @@ const fields = computed<Record<Section, Field[]>>(() => ({
   server: [
     { key: 'server_host', kind: 'text', mono: true },
     { key: 'server_port', kind: 'int' },
-    { key: 'server_workers', kind: 'int' },
   ],
 }))
 
@@ -341,9 +340,12 @@ const segOff = 'text-ink-3 hover:text-ink'
       </div>
 
       <!-- server: restart hint -->
-      <p v-if="section === 'server'" class="mb-4 inline-flex items-center gap-2 rounded-full bg-warn/14 px-3 py-1.5 text-[13px] font-medium">
-        <RotateCw :size="14" />{{ t('st.restart') }}
-      </p>
+      <div v-if="section === 'server'" class="mb-4 flex flex-wrap items-center gap-2">
+        <p class="inline-flex items-center gap-2 rounded-full bg-warn/14 px-3 py-1.5 text-[13px] font-medium">
+          <RotateCw :size="14" />{{ t('st.restart') }}
+        </p>
+        <span class="chip h-8 pointer-events-none">{{ t('st.singleWorker') }}</span>
+      </div>
 
       <div class="rounded-[26px] border border-line bg-panel px-4 sm:px-7">
         <div
@@ -563,6 +565,7 @@ const segOff = 'text-ink-3 hover:text-ink'
               @click="set(f.key, th.key)"
             >
               {{ th.name }}
+              <span v-if="th.key === 'themes/2023' || th.key === 'themes/2024'" class="text-[11px] opacity-55">{{ t('st.legacy') }}</span>
             </button>
             <input
               :id="`f-${f.key}`"
