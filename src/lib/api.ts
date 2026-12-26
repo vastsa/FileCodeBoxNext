@@ -565,7 +565,7 @@ export const admin = {
   deletePreset: (id: string) => request('/admin/file/view-presets/delete', { json: { id } }),
 
   config: () => request<AdminConfig>('/admin/config/get'),
-  saveConfig: (patch: AdminConfig) => request('/admin/config/update', { method: 'PATCH', json: patch }),
+  saveConfig: (patch: AdminConfig) => request<AdminConfig>('/admin/config/update', { method: 'PATCH', json: patch }),
   testWebhook: (payload: {
     url?: string
     format?: string

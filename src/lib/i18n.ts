@@ -210,7 +210,7 @@ const D = {
   'st.server': ['服务', 'Server'],
   'st.changes': ['{n} 项更改', '{n} change(s)'],
   'st.discard': ['撤销', 'Discard'],
-  'st.restart': ['重启后生效', 'Applies after restart'],
+  'st.restart': ['监听地址和端口由环境变量 HOST 和 PORT 设置，修改后请重启服务。', 'Set HOST and PORT in the environment and restart the server to change the listening address.'],
   'st.singleWorker': ['单 Worker 异步模式', 'Single-worker async'],
   'st.legacy': ['旧版', 'Legacy'],
   'st.relogin': ['密码已更新，请重新登录', 'Password changed — sign in again'],

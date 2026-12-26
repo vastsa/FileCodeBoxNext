@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Boxes, CheckCircle2, Cloud, Copy, Database, Eye, EyeOff, Globe, HardDrive, LoaderCircle, Plus, RotateCw, Send, ShieldCheck, X, XCircle } from '@lucide/vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import { admin, type AdminConfig, type WebhookTestResult } from '@/lib/api'
+import type { ConfigFields } from '@/lib/config.generated'
 import { ApiError } from '@/lib/http'
 import { absApi, copyText } from '@/lib/browser'
 import { session } from '@/stores/session'
@@ -13,9 +14,9 @@ import { t } from '@/lib/i18n'
 
 type Kind = 'text' | 'secret' | 'area' | 'toggle' | 'int' | 'opacity' | 'bytes' | 'seconds' | 'days' | 'list' | 'styles' | 'events' | 'choice' | 'theme' | 'rate'
 interface Field {
-  key: string
+  key: keyof ConfigFields
   kind: Kind
-  pair?: string
+  pair?: keyof ConfigFields
   label?: string
   hint?: string
   mono?: boolean
@@ -42,7 +43,14 @@ const loadError = ref('')
 const reveal = reactive<Record<string, boolean>>({})
 const listInput = reactive<Record<string, string>>({})
 const units = reactive<Record<string, number>>({})
-const clearWebhookSecret = ref(false)
+const clearing = ref(new Set<string>())
+const clearWebhookSecret = computed(() => clearing.value.has('webhook_secret'))
+const hasSecret = (key: string) => Boolean(original.value?.[key === 'webhook_secret' ? 'webhook_has_secret' : `has_${key}`])
+function toggleClear(key: string) {
+  if (clearing.value.delete(key)) return
+  clearing.value.add(key)
+  set(key, '')
+}
 const testingWebhook = ref(false)
 const webhookTestResult = ref<WebhookTestResult | null>(null)
 const WEBHOOK_EVENTS = ['share.created', 'share.picked', 'collect.submitted'] as const
@@ -78,15 +86,15 @@ function pickUnit(v: number, list: { n: number }[], fallback: number) {
   return list[fallback].n
 }
 
-async function load() {
+async function load(saved?: AdminConfig) {
   try {
-    const c = await admin.config()
+    const c = saved?.file_storage ? saved : await admin.config()
     original.value = c
     draft.value = clone(c)
     units.upload_size = pickUnit(Number(c.upload_size) || 0, BYTE_UNITS, 1)
     units.storage_limit = pickUnit(Number(c.storage_limit) || 0, BYTE_UNITS, 2)
     units.max_save_seconds = pickUnit(Number(c.max_save_seconds) || 0, TIME_UNITS, 2)
-    clearWebhookSecret.value = false
+    clearing.value.clear()
     webhookTestResult.value = null
     loadError.value = ''
   } catch (e) {
@@ -225,9 +233,7 @@ const dirtyKeys = computed(() => {
   const o = original.value
   if (!o) return []
   const keys = Object.keys(draft.value).filter((k) => !READONLY_KEYS.has(k) && JSON.stringify(draft.value[k]) !== JSON.stringify(o[k]))
-  if (clearWebhookSecret.value && o.webhook_has_secret && !keys.includes('webhook_secret')) {
-    keys.push('webhook_secret')
-  }
+  for (const key of clearing.value) if (!keys.includes(key)) keys.push(key)
   return keys
 })
 const isDirty = (f: Field) => dirtyKeys.value.includes(f.key) || (!!f.pair && dirtyKeys.value.includes(f.pair))
@@ -241,9 +247,9 @@ async function save() {
   if (!dirtyKeys.value.length || saving.value) return
   const patch: AdminConfig = {}
   for (const k of dirtyKeys.value) patch[k] = draft.value[k]
-  if (clearWebhookSecret.value) {
-    patch.webhook_clear_secret = true
-    delete patch.webhook_secret
+  for (const key of clearing.value) {
+    patch[key === 'webhook_secret' ? 'webhook_clear_secret' : `clear_${key}`] = true
+    delete patch[key]
   }
   if (Array.isArray(patch.expire_style) && !(patch.expire_style as unknown[]).length) {
     toast(t('expire_style'), 'bad')
@@ -251,17 +257,19 @@ async function save() {
   }
   saving.value = true
   try {
-    await admin.saveConfig(patch)
+    const saved = await admin.saveConfig(patch)
     if (typeof patch.admin_token === 'string' && patch.admin_token) {
       // 改密会轮换 jwt_secret，旧令牌立即失效
+      draft.value = saved?.file_storage ? saved : clone(original.value!)
       original.value = clone(draft.value)
+      clearing.value.clear()
       toast(t('st.relogin'), 'ok')
       session.clear()
       router.replace({ name: 'login' })
       return
     }
     toast(t('saved'), 'ok')
-    await load()
+    await load(saved)
     loadSite(true)
   } catch (e) {
     toast(e instanceof ApiError ? e.message : t('err.generic'), 'bad')
@@ -272,7 +280,7 @@ async function save() {
 
 function discard() {
   if (original.value) draft.value = clone(original.value)
-  clearWebhookSecret.value = false
+  clearing.value.clear()
   webhookTestResult.value = null
 }
 
@@ -433,9 +441,9 @@ const segOff = 'text-ink-3 hover:text-ink'
             <span v-if="isDirty(f)" class="size-1.5 rounded-full bg-signal" />
           </label>
 
-          <!-- text -->
+          <output v-if="section === 'server'" :id="`f-${f.key}`" class="break-all font-mono text-[14px]">{{ str(f.key) }}</output>
           <input
-            v-if="f.kind === 'text'"
+            v-else-if="f.kind === 'text'"
             :id="`f-${f.key}`"
             :value="str(f.key)"
             class="field max-w-xl"
@@ -453,8 +461,8 @@ const segOff = 'text-ink-3 hover:text-ink'
                 :type="reveal[f.key] ? 'text' : 'password'"
                 autocomplete="new-password"
                 class="field pr-12 font-mono text-[14px]"
-                :placeholder="f.placeholder"
-                :disabled="f.key === 'webhook_secret' && clearWebhookSecret"
+                :placeholder="hasSecret(f.key) && !clearing.has(f.key) ? t('wh.secretSet') : f.placeholder"
+                :disabled="clearing.has(f.key)"
                 @input="set(f.key, val($event))"
               />
               <button
@@ -466,17 +474,14 @@ const segOff = 'text-ink-3 hover:text-ink'
                 <EyeOff v-if="reveal[f.key]" :size="16" /><Eye v-else :size="16" />
               </button>
             </div>
-            <div v-if="f.key === 'webhook_secret' && original?.webhook_has_secret" class="flex flex-wrap items-center gap-2 text-[12px]">
-              <span v-if="clearWebhookSecret" class="text-warn">{{ t('wh.clearingSecret') }}</span>
+            <div v-if="hasSecret(f.key)" class="flex flex-wrap items-center gap-2 text-[12px]">
+              <span v-if="clearing.has(f.key)" class="text-warn">{{ t('wh.clearingSecret') }}</span>
               <button
                 type="button"
                 class="font-medium text-ink-2 underline underline-offset-4 hover:text-ink"
-                @click="
-                  clearWebhookSecret = !clearWebhookSecret;
-                  if (clearWebhookSecret) set('webhook_secret', '')
-                "
+                @click="toggleClear(f.key)"
               >
-                {{ clearWebhookSecret ? t('wh.undoClear') : t('wh.clearSecret') }}
+                {{ clearing.has(f.key) ? t('wh.undoClear') : t('wh.clearSecret') }}
               </button>
             </div>
           </div>
