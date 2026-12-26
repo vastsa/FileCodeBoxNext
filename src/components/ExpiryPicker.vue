@@ -6,9 +6,9 @@ import { limits, maxFor } from '@/stores/site'
 import { t } from '@/lib/i18n'
 
 const model = defineModel<Expire>({ required: true })
-defineProps<{ dark?: boolean }>()
+const props = defineProps<{ dark?: boolean; allowed?: ExpireStyle[] }>()
 
-const styles = computed(() => limits.value.styles)
+const styles = computed(() => props.allowed?.length ? props.allowed : limits.value.styles)
 const max = computed(() => maxFor(model.value.style))
 
 watch(

@@ -1,6 +1,6 @@
 import { extOf } from './format'
 
-export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'json' | 'csv' | 'code' | 'text'
+export type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'json' | 'csv' | 'html' | 'code' | 'text'
 
 const MAP: Record<string, PreviewKind> = {}
 const add = (kind: PreviewKind, exts: string) => exts.split(' ').forEach((e) => (MAP[e] = kind))
@@ -12,9 +12,10 @@ add('pdf', 'pdf')
 add('markdown', 'md markdown mdx')
 add('json', 'json jsonc')
 add('csv', 'csv tsv')
+add('html', 'html htm')
 add(
   'code',
-  'js ts tsx jsx vue py go rs java c cpp h hpp cs rb php sh bash zsh yaml yml toml ini conf xml html htm css scss less sql dockerfile makefile gitignore',
+  'js ts tsx jsx vue py go rs java c cpp h hpp cs rb php sh bash zsh yaml yml toml ini conf xml css scss less sql dockerfile makefile gitignore',
 )
 add('text', 'txt log')
 
@@ -33,7 +34,14 @@ export function previewKindOf(name: string, isText = false): PreviewKind | null 
 }
 
 export function isTextPreviewKind(kind: PreviewKind | null): boolean {
-  return kind === 'markdown' || kind === 'json' || kind === 'csv' || kind === 'code' || kind === 'text'
+  return (
+    kind === 'markdown' ||
+    kind === 'json' ||
+    kind === 'csv' ||
+    kind === 'html' ||
+    kind === 'code' ||
+    kind === 'text'
+  )
 }
 
 export async function decodeTextBlob(

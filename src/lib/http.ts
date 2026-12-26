@@ -18,6 +18,7 @@ export interface RequestOptions {
   json?: unknown
   form?: Record<string, string | number | Blob>
   query?: Query
+  headers?: Record<string, string>
   signal?: AbortSignal
 }
 
@@ -82,7 +83,7 @@ export async function request<T = unknown>(path: string, opts: RequestOptions = 
   try {
     res = await fetch(apiUrl(path, opts.query), {
       method: opts.method || (body ? 'POST' : 'GET'),
-      headers: { Accept: 'application/json', ...headers, ...authHeaders() },
+      headers: { Accept: 'application/json', ...headers, ...(opts.headers || {}), ...authHeaders() },
       body,
       signal: opts.signal,
     })

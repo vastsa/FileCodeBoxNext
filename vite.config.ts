@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const base = env.VITE_BASE || '/'
   const target = env.FCB_BACKEND || 'http://127.0.0.1:12345'
-  const api = ['/share', '/chunk', '/presign', '/admin', '/api', '/health', '/mcp', '/setup']
+  const api = ['/share', '/chunk', '/presign', '/admin', '/api', '/health', '/mcp', '/setup', '/upload', '/raw', '/parcel', '/collect', '/p2p', '/manifest.webmanifest', '/sw.js', '/share-target']
 
   return {
     base,

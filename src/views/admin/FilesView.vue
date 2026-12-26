@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, ArrowUp, BookmarkPlus, Check, ChevronLeft, ChevronRight, Hash, Infinity as InfinityIcon, LoaderCircle, Search, Timer, Trash2, X } from '@lucide/vue'
+import { ArrowDown, ArrowUp, BookmarkPlus, Check, ChevronLeft, ChevronRight, Hash, Inbox, Infinity as InfinityIcon, LoaderCircle, LockKeyhole, LockOpen, Package, Search, Timer, Trash2, X } from '@lucide/vue'
 import FileGlyph from '@/components/FileGlyph.vue'
 import FileSheet from './FileSheet.vue'
-import { admin, type AdminFile, type FileList, type FileQuery, type PolicyAction, type ViewPreset } from '@/lib/api'
+import { admin, type AdminCollectBox, type AdminFile, type AdminParcel, type FileList, type FileQuery, type PolicyAction, type ViewPreset } from '@/lib/api'
 import { bytes, parseDate, relative } from '@/lib/format'
 import { copyText } from '@/lib/browser'
 import { confirmDialog, promptDialog, toast } from '@/stores/ui'
@@ -48,10 +48,80 @@ function openFile(id: number | null) {
 }
 
 /* ── data ── */
+type FilesTab = 'single' | 'parcel' | 'collect'
+const activeTab = ref<FilesTab>('single')
 const list = ref<FileList | null>(null)
+const parcelRows = ref<AdminParcel[]>([])
+const parcelTotal = ref(0)
+const collectRows = ref<AdminCollectBox[]>([])
+const collectTotal = ref(0)
 const loading = ref(false)
 const selected = ref<number[]>([])
 let seq = 0
+
+async function loadParcels() {
+  loading.value = true
+  try {
+    const res = await admin.parcels(1, 50)
+    parcelRows.value = res.data
+    parcelTotal.value = res.total
+  } catch (e) {
+    toast((e as Error).message, 'bad')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadCollects() {
+  loading.value = true
+  try {
+    const res = await admin.collects(1, 50)
+    collectRows.value = res.data
+    collectTotal.value = res.total
+  } catch (e) {
+    toast((e as Error).message, 'bad')
+  } finally {
+    loading.value = false
+  }
+}
+
+function switchTab(tab: FilesTab) {
+  activeTab.value = tab
+  selected.value = []
+  if (tab === 'parcel') loadParcels()
+  else if (tab === 'collect') loadCollects()
+}
+
+async function removeParcel(p: AdminParcel) {
+  if (!(await confirmDialog({ title: `${t('act.parcel.delete')} · ${p.code}`, tone: 'danger', confirmLabel: t('delete') }))) return
+  try {
+    await admin.deleteParcel(p.id)
+    toast(t('deleted'), 'ok')
+    loadParcels()
+  } catch (e) {
+    toast((e as Error).message, 'bad')
+  }
+}
+
+async function toggleCollect(b: AdminCollectBox) {
+  try {
+    const res = await admin.toggleCollect(b.id)
+    b.is_closed = res.is_closed
+  } catch (e) {
+    toast((e as Error).message, 'bad')
+  }
+}
+
+async function removeCollect(b: AdminCollectBox) {
+  if (!(await confirmDialog({ title: `${t('act.collect.delete')} · ${b.drop_code}`, tone: 'danger', confirmLabel: t('delete') }))) return
+  try {
+    await admin.deleteCollect(b.id)
+    toast(t('deleted'), 'ok')
+    loadCollects()
+  } catch (e) {
+    toast((e as Error).message, 'bad')
+  }
+}
 
 async function load() {
   const id = ++seq
@@ -262,9 +332,9 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
     <!-- head -->
     <header class="flex flex-wrap items-end gap-x-6 gap-y-4">
       <h1 class="text-[clamp(36px,4.2vw,56px)] font-semibold leading-none tracking-tight">
-        {{ t('a.files') }}<sup class="num ml-1.5 align-super text-[0.34em] font-medium tracking-normal text-ink-3">{{ list?.total ?? '' }}</sup>
+        {{ t('a.files') }}<sup class="num ml-1.5 align-super text-[0.34em] font-medium tracking-normal text-ink-3">{{ activeTab === 'single' ? (list?.total ?? '') : activeTab === 'parcel' ? parcelTotal : collectTotal }}</sup>
       </h1>
-      <label class="relative ml-auto w-full sm:w-[340px]">
+      <label v-if="activeTab === 'single'" class="relative ml-auto w-full sm:w-[340px]">
         <span class="sr-only">{{ t('f.search') }}</span>
         <Search :size="17" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-3" />
         <input v-model="keyword" type="search" class="field h-12 rounded-full pl-11 pr-10" :placeholder="t('f.search')" @input="onKeyword" />
@@ -272,6 +342,90 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
       </label>
     </header>
 
+    <!-- mode tabs -->
+    <div class="mt-5 flex w-fit max-w-full gap-1 rounded-full bg-sunk p-1">
+      <button
+        v-for="tab in ([
+          { id: 'single', label: t('f.tab.single') },
+          { id: 'parcel', label: t('f.tab.parcel') },
+          { id: 'collect', label: t('f.tab.collect') },
+        ] as const)"
+        :key="tab.id"
+        type="button"
+        class="h-9 shrink-0 rounded-full px-4 text-[13px] font-medium transition-colors"
+        :class="activeTab === tab.id ? 'bg-panel text-ink shadow-[0_1px_3px_rgb(0_0_0/0.1)]' : 'text-ink-3 hover:text-ink'"
+        @click="switchTab(tab.id)"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+
+    <!-- parcels moderation -->
+    <section v-if="activeTab === 'parcel'" class="mt-5 overflow-hidden rounded-[26px] border border-line bg-panel">
+      <div v-if="loading && !parcelRows.length" class="grid place-items-center py-16"><LoaderCircle :size="20" class="animate-spin text-ink-3" /></div>
+      <div v-else-if="!parcelRows.length" class="py-20 text-center">
+        <p class="num text-[96px] font-black leading-none text-transparent [-webkit-text-stroke:1.5px_var(--line-2)]">0</p>
+        <p class="mt-2 text-sm text-ink-3">{{ t('empty') }}</p>
+      </div>
+      <ul v-else class="divide-y divide-line">
+        <li v-for="p in parcelRows" :key="p.id" class="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-6">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-sunk text-ink-2"><Package :size="18" /></span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold">{{ p.title || t('parcel.badge', { n: p.file_count }) }}</p>
+            <p class="num mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">
+              <button
+                type="button"
+                class="rounded-md bg-sunk px-1.5 py-0.5 font-semibold tracking-[0.12em] text-ink transition-colors hover:bg-ink hover:text-paper"
+                :aria-label="t('send.copyCode')"
+                @click="copy(p.code)"
+              >{{ p.code }}</button>
+              <span>{{ t('parcel.badge', { n: p.file_count }) }} · {{ bytes(p.total_size) }} · ×{{ p.used_count }} · {{ relative(parseDate(p.created_at)) }}</span>
+            </p>
+          </div>
+          <span v-if="p.is_expired" class="rounded-full bg-bad/12 px-2.5 py-0.5 text-[11px] font-semibold text-bad">{{ t('f.expiredTag') }}</span>
+          <button class="icon-btn size-9 hover:!text-bad" :aria-label="t('delete')" @click="removeParcel(p)"><Trash2 :size="15" /></button>
+        </li>
+      </ul>
+    </section>
+
+    <!-- collect boxes moderation -->
+    <section v-else-if="activeTab === 'collect'" class="mt-5 overflow-hidden rounded-[26px] border border-line bg-panel">
+      <div v-if="loading && !collectRows.length" class="grid place-items-center py-16"><LoaderCircle :size="20" class="animate-spin text-ink-3" /></div>
+      <div v-else-if="!collectRows.length" class="py-20 text-center">
+        <p class="num text-[96px] font-black leading-none text-transparent [-webkit-text-stroke:1.5px_var(--line-2)]">0</p>
+        <p class="mt-2 text-sm text-ink-3">{{ t('empty') }}</p>
+      </div>
+      <ul v-else class="divide-y divide-line">
+        <li v-for="b in collectRows" :key="b.id" class="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-6">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-sunk text-ink-2"><Inbox :size="18" /></span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold">{{ b.title }}</p>
+            <p class="num mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-3">
+              <button
+                type="button"
+                class="rounded-md bg-sunk px-1.5 py-0.5 font-semibold tracking-[0.12em] text-ink transition-colors hover:bg-ink hover:text-paper"
+                :aria-label="t('col.copyDropCode')"
+                @click="copy(b.drop_code)"
+              >{{ b.drop_code }}</button>
+              <span>{{ b.submitted_count }} / {{ b.max_files }} · {{ bytes(b.total_size) }} · {{ relative(parseDate(b.created_at)) }}</span>
+            </p>
+          </div>
+          <span
+            class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+            :class="b.is_closed || b.is_expired ? 'bg-sunk text-ink-2' : 'bg-ok/15 text-ok'"
+          >
+            {{ b.is_expired ? t('f.expiredTag') : b.is_closed ? t('col.statusClosed') : t('col.open') }}
+          </span>
+          <button class="icon-btn size-9" :aria-label="b.is_closed ? t('col.reopenBox') : t('col.closeBox')" @click="toggleCollect(b)">
+            <LockOpen v-if="b.is_closed" :size="15" />
+            <LockKeyhole v-else :size="15" />
+          </button>
+          <button class="icon-btn size-9 hover:!text-bad" :aria-label="t('delete')" @click="removeCollect(b)"><Trash2 :size="15" /></button>
+        </li>
+      </ul>
+    </section>
+
+    <template v-else>
     <!-- views -->
     <div class="no-scrollbar mt-6 flex items-center gap-2 overflow-x-auto pb-1">
       <button
@@ -401,7 +555,11 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
         <div class="flex min-w-0 items-center gap-3">
           <FileGlyph :name="f.name" :text="f.is_text" size="sm" />
           <div class="min-w-0">
-            <p class="truncate text-[14px] font-medium" :class="f.is_expired ? 'text-ink-3 line-through decoration-ink-3/40' : ''">{{ title(f) }}</p>
+            <p class="flex items-center gap-1.5 truncate text-[14px] font-medium" :class="f.is_expired ? 'text-ink-3 line-through decoration-ink-3/40' : ''">
+              <span class="truncate">{{ f.is_encrypted ? (f.is_text ? t('f.text') : t('f.file')) : title(f) }}</span>
+              <span v-if="f.is_encrypted" class="shrink-0 rounded-full bg-ok/15 px-1.5 py-0.5 text-[10px] font-semibold text-ok">E2EE</span>
+              <span v-if="f.burn_after_view" class="shrink-0 rounded-full bg-signal/15 px-1.5 py-0.5 text-[10px] font-semibold text-signal">{{ t('e2ee.burn') }}</span>
+            </p>
             <p class="num truncate text-[12px] text-ink-3 md:hidden">{{ f.code }} · {{ bytes(f.size) }} · {{ f.used_count }}</p>
           </div>
         </div>
@@ -463,5 +621,6 @@ const bulkBtn = 'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[
     </Teleport>
 
     <FileSheet :id="openId" @close="openFile(null)" @changed="load" />
+    </template>
   </div>
 </template>

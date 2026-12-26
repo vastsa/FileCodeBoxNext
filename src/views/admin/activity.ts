@@ -19,6 +19,13 @@ export function policyLabel(action: string): string {
 /** 一行人话描述 meta（改了哪些设置、什么策略）。 */
 export function activityDetail(a: Activity): string {
   const m = a.meta || {}
+  if (a.action === 'collect.toggle' && typeof m.is_closed === 'boolean') {
+    return m.is_closed ? t('col.statusClosed') : t('col.open')
+  }
+  if (a.action === 'webhook.test') {
+    const status = m.ok ? t('wh.testOk') : t('wh.testFail')
+    return [typeof m.format === 'string' ? m.format : '', status].filter(Boolean).join(' · ')
+  }
   if (Array.isArray(m.fields)) {
     const fields = (m.fields as string[]).map((f) => (has(f) ? t(f) : f))
     return fields.slice(0, 4).join(' · ') + (fields.length > 4 ? ` +${fields.length - 4}` : '')

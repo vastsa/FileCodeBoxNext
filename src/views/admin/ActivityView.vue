@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Activity as ActivityIcon, ArrowUpRight, Bookmark, FileText, HardDrive, LoaderCircle, Search, Settings2 } from '@lucide/vue'
+import { Activity as ActivityIcon, ArrowUpRight, Bookmark, FileText, HardDrive, Inbox, LoaderCircle, Package, Search, Settings2 } from '@lucide/vue'
 import { admin, type Activity, type ActivityResult } from '@/lib/api'
 import { clock, parseDate } from '@/lib/format'
 import { activityDetail, activityLabel, activityTone } from './activity'
@@ -63,13 +63,13 @@ const groups = computed(() => {
   return out
 })
 
-const icons: Record<string, unknown> = { file: FileText, config: Settings2, local_file: HardDrive, view_preset: Bookmark }
+const icons: Record<string, unknown> = { file: FileText, config: Settings2, local_file: HardDrive, view_preset: Bookmark, parcel: Package, collect: Inbox }
 const tones: Record<string, string> = {
   bad: 'bg-bad/12 text-bad',
   signal: 'bg-signal/15 text-[color-mix(in_oklab,var(--signal)_75%,var(--ink))]',
   ink: 'bg-sunk text-ink-2',
 }
-const targetLabel = (v: string) => ({ file: t('a.files'), config: t('a.settings'), local_file: t('a.local'), view_preset: t('f.saveView') })[v] || v
+const targetLabel = (v: string) => ({ file: t('a.files'), config: t('a.settings'), local_file: t('a.local'), view_preset: t('f.saveView'), parcel: t('f.tab.parcel'), collect: t('f.tab.collect') })[v] || v
 
 function open(a: Activity) {
   if (a.target_type === 'file' && a.target_id !== null && a.target_id !== undefined && !a.action.includes('delete')) {

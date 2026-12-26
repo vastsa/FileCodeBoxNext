@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Copy, Download, ExternalLink, Maximize2, Music, WrapText, X, ZoomIn, ZoomOut } from '@lucide/vue'
+import { Copy, Download, ExternalLink, Maximize2, Music, Shield, WrapText, X, ZoomIn, ZoomOut } from '@lucide/vue'
 import { extOf } from '@/lib/format'
 import { copyText } from '@/lib/browser'
 import {
@@ -46,13 +46,14 @@ const canRenderMarkdown = computed(
   () => props.kind === 'markdown' || (props.kind === 'text' && looksLikeMarkdown(textValue.value)),
 )
 const isCsv = computed(() => props.kind === 'csv')
+const isHtml = computed(() => props.kind === 'html')
 const csvData = computed(() => {
   if (!isCsv.value) return { rows: [] as string[][], truncated: false }
   const delim = extOf(props.name) === 'tsv' ? '\t' : ','
   return parseCsv(textValue.value, delim, 100, 30)
 })
 
-type ViewMode = 'rendered' | 'formatted' | 'table' | 'raw'
+type ViewMode = 'rendered' | 'formatted' | 'table' | 'sandbox' | 'raw'
 const viewMode = ref<ViewMode>('raw')
 const wrap = ref(true)
 const expanded = ref(false)
@@ -88,6 +89,7 @@ const modeTabs = computed<{ id: ViewMode; label: string }[]>(() => {
   if (canRenderMarkdown.value) tabs.push({ id: 'rendered', label: t('pv.rendered') })
   if (jsonFormatted.value) tabs.push({ id: 'formatted', label: t('pv.formatted') })
   if (isCsv.value) tabs.push({ id: 'table', label: t('pv.table') })
+  if (isHtml.value) tabs.push({ id: 'sandbox', label: t('pv.sandbox') })
   if (tabs.length) tabs.push({ id: 'raw', label: t('pv.raw') })
   return tabs
 })
@@ -230,11 +232,11 @@ onBeforeUnmount(() => {
             type="button"
             role="tab"
             :aria-selected="viewMode === tab.id"
-            class="h-7 rounded-full px-2.5 text-[12px] font-medium transition-colors"
+            class="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium transition-colors"
             :class="viewMode === tab.id ? tabOnCls : tabOffCls"
             @click="viewMode = tab.id"
           >
-            {{ tab.label }}
+            <Shield v-if="tab.id === 'sandbox'" :size="12" />{{ tab.label }}
           </button>
         </div>
 
@@ -258,9 +260,20 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <!-- sandboxed html -->
+      <iframe
+        v-if="viewMode === 'sandbox' && isHtml"
+        :srcdoc="textValue"
+        :title="name"
+        sandbox="allow-scripts"
+        referrerpolicy="no-referrer"
+        class="block w-full bg-white"
+        :class="compact ? 'h-72' : 'h-[42vh] min-h-[260px]'"
+      />
+
       <!-- rendered markdown -->
       <div
-        v-if="viewMode === 'rendered'"
+        v-else-if="viewMode === 'rendered'"
         class="pv-md overflow-auto overscroll-contain p-4 text-sm leading-relaxed"
         :class="[dark ? 'pv-md-dark' : 'pv-md-light', compact ? 'max-h-72' : 'max-h-[46vh]']"
         v-html="renderedHtml"

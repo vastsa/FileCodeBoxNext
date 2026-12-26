@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { Boxes, Cloud, Copy, Database, Eye, EyeOff, Globe, HardDrive, LoaderCircle, Plus, RotateCw, X } from '@lucide/vue'
+import { Boxes, CheckCircle2, Cloud, Copy, Database, Eye, EyeOff, Globe, HardDrive, LoaderCircle, Plus, RotateCw, Send, ShieldCheck, X, XCircle } from '@lucide/vue'
 import ToggleSwitch from '@/components/ToggleSwitch.vue'
-import { admin, type AdminConfig } from '@/lib/api'
+import { admin, type AdminConfig, type WebhookTestResult } from '@/lib/api'
 import { ApiError } from '@/lib/http'
 import { absApi, copyText } from '@/lib/browser'
 import { session } from '@/stores/session'
@@ -11,19 +11,20 @@ import { loadSite } from '@/stores/site'
 import { confirmDialog, toast } from '@/stores/ui'
 import { t } from '@/lib/i18n'
 
-type Kind = 'text' | 'secret' | 'area' | 'toggle' | 'int' | 'opacity' | 'bytes' | 'seconds' | 'days' | 'list' | 'styles' | 'choice' | 'theme' | 'rate'
+type Kind = 'text' | 'secret' | 'area' | 'toggle' | 'int' | 'opacity' | 'bytes' | 'seconds' | 'days' | 'list' | 'styles' | 'events' | 'choice' | 'theme' | 'rate'
 interface Field {
   key: string
   kind: Kind
   pair?: string
   label?: string
+  hint?: string
   mono?: boolean
   placeholder?: string
   options?: { value: string; label: string }[]
   show?: (c: AdminConfig) => boolean
 }
 
-const SECTIONS = ['site', 'upload', 'storage', 'security', 'mcp', 'server'] as const
+const SECTIONS = ['site', 'upload', 'storage', 'security', 'webhook', 'mcp', 'server'] as const
 type Section = (typeof SECTIONS)[number]
 
 const route = useRoute()
@@ -41,6 +42,10 @@ const loadError = ref('')
 const reveal = reactive<Record<string, boolean>>({})
 const listInput = reactive<Record<string, string>>({})
 const units = reactive<Record<string, number>>({})
+const clearWebhookSecret = ref(false)
+const testingWebhook = ref(false)
+const webhookTestResult = ref<WebhookTestResult | null>(null)
+const WEBHOOK_EVENTS = ['share.created', 'share.picked', 'collect.submitted'] as const
 
 const BYTE_UNITS = [
   { label: 'KB', n: 1024 },
@@ -81,6 +86,8 @@ async function load() {
     units.upload_size = pickUnit(Number(c.upload_size) || 0, BYTE_UNITS, 1)
     units.storage_limit = pickUnit(Number(c.storage_limit) || 0, BYTE_UNITS, 2)
     units.max_save_seconds = pickUnit(Number(c.max_save_seconds) || 0, TIME_UNITS, 2)
+    clearWebhookSecret.value = false
+    webhookTestResult.value = null
     loadError.value = ''
   } catch (e) {
     loadError.value = (e as Error).message
@@ -121,6 +128,8 @@ const fields = computed<Record<Section, Field[]>>(() => ({
     },
     { key: 'enable_chunk', kind: 'toggle' },
     { key: 'chunk_expire_hours', kind: 'int', show: (c) => !!Number(c.enable_chunk) },
+    { key: 'p2p_enabled', kind: 'toggle' },
+    { key: 'p2p_ice_servers', kind: 'list', placeholder: 'stun:stun.l.google.com:19302', show: (c) => !!Number(c.p2p_enabled) },
     { key: 'upload_count', kind: 'rate', pair: 'upload_minute', label: 'upload_rate' },
     { key: 'error_count', kind: 'rate', pair: 'error_minute', label: 'error_rate' },
   ],
@@ -163,7 +172,32 @@ const fields = computed<Record<Section, Field[]>>(() => ({
     { key: 'login_count', kind: 'rate', pair: 'login_minute', label: 'login_rate' },
     { key: 'trusted_proxies', kind: 'list', placeholder: '10.0.0.0/8' },
   ],
-  mcp: [{ key: 'mcp_require_token', kind: 'toggle' }],
+  webhook: [
+    { key: 'webhook_enabled', kind: 'toggle' },
+    { key: 'webhook_url', kind: 'text', mono: true, placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...' },
+    {
+      key: 'webhook_format',
+      kind: 'choice',
+      options: [
+        { value: 'auto', label: 'Auto' },
+        { value: 'json', label: 'JSON' },
+        { value: 'feishu', label: '飞书' },
+        { value: 'dingtalk', label: '钉钉' },
+        { value: 'bark', label: 'Bark' },
+      ],
+    },
+    { key: 'webhook_events', kind: 'events' },
+    {
+      key: 'webhook_secret',
+      kind: 'secret',
+      placeholder: original.value?.webhook_has_secret && !clearWebhookSecret.value ? t('wh.secretSet') : t('wh.secretHint'),
+    },
+    { key: 'webhook_allow_private', kind: 'toggle' },
+  ],
+  mcp: [
+    { key: 'mcp_require_token', kind: 'toggle' },
+    { key: 'mcp_allow_pickup', kind: 'toggle' },
+  ],
   server: [
     { key: 'server_host', kind: 'text', mono: true },
     { key: 'server_port', kind: 'int' },
@@ -186,10 +220,15 @@ const themeChoices = computed(() => {
 })
 
 /* ── dirty tracking ── */
+const READONLY_KEYS = new Set(['themes_choices', 'webhook_has_secret'])
 const dirtyKeys = computed(() => {
   const o = original.value
   if (!o) return []
-  return Object.keys(draft.value).filter((k) => k !== 'themes_choices' && JSON.stringify(draft.value[k]) !== JSON.stringify(o[k]))
+  const keys = Object.keys(draft.value).filter((k) => !READONLY_KEYS.has(k) && JSON.stringify(draft.value[k]) !== JSON.stringify(o[k]))
+  if (clearWebhookSecret.value && o.webhook_has_secret && !keys.includes('webhook_secret')) {
+    keys.push('webhook_secret')
+  }
+  return keys
 })
 const isDirty = (f: Field) => dirtyKeys.value.includes(f.key) || (!!f.pair && dirtyKeys.value.includes(f.pair))
 function dirtyIn(s: Section) {
@@ -202,6 +241,10 @@ async function save() {
   if (!dirtyKeys.value.length || saving.value) return
   const patch: AdminConfig = {}
   for (const k of dirtyKeys.value) patch[k] = draft.value[k]
+  if (clearWebhookSecret.value) {
+    patch.webhook_clear_secret = true
+    delete patch.webhook_secret
+  }
   if (Array.isArray(patch.expire_style) && !(patch.expire_style as unknown[]).length) {
     toast(t('expire_style'), 'bad')
     return
@@ -229,6 +272,8 @@ async function save() {
 
 function discard() {
   if (original.value) draft.value = clone(original.value)
+  clearWebhookSecret.value = false
+  webhookTestResult.value = null
 }
 
 /* ── controls ── */
@@ -248,6 +293,35 @@ function toggleStyle(s: string) {
   const cur = arr('expire_style')
   const next = cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]
   if (next.length) set('expire_style', next)
+}
+
+function toggleWebhookEvent(ev: string) {
+  const cur = arr('webhook_events')
+  const next = cur.includes(ev) ? cur.filter((x) => x !== ev) : [...cur, ev]
+  set('webhook_events', next)
+}
+
+async function runWebhookTest() {
+  if (testingWebhook.value) return
+  testingWebhook.value = true
+  webhookTestResult.value = null
+  try {
+    const res = await admin.testWebhook({
+      url: str('webhook_url'),
+      format: str('webhook_format') || 'auto',
+      secret: clearWebhookSecret.value ? '' : str('webhook_secret'),
+      clear_secret: clearWebhookSecret.value,
+      allow_private: !!num('webhook_allow_private'),
+    })
+    webhookTestResult.value = res
+    toast(res.ok ? t('wh.testOk') : res.error || t('wh.testFail'), res.ok ? 'ok' : 'bad')
+  } catch (e) {
+    const msg = e instanceof ApiError ? e.message : t('err.generic')
+    webhookTestResult.value = { ok: false, status_code: null, latency_ms: 0, format: str('webhook_format') || 'auto', error: msg }
+    toast(msg, 'bad')
+  } finally {
+    testingWebhook.value = false
+  }
 }
 
 function addItem(k: string) {
@@ -371,24 +445,40 @@ const segOff = 'text-ink-3 hover:text-ink'
           />
 
           <!-- secret -->
-          <div v-else-if="f.kind === 'secret'" class="relative max-w-xl">
-            <input
-              :id="`f-${f.key}`"
-              :value="str(f.key)"
-              :type="reveal[f.key] ? 'text' : 'password'"
-              autocomplete="new-password"
-              class="field pr-12 font-mono text-[14px]"
-              :placeholder="f.placeholder"
-              @input="set(f.key, val($event))"
-            />
-            <button
-              type="button"
-              class="icon-btn absolute right-1 top-1/2 size-9 -translate-y-1/2"
-              :aria-label="t('st.reveal')"
-              @click="reveal[f.key] = !reveal[f.key]"
-            >
-              <EyeOff v-if="reveal[f.key]" :size="16" /><Eye v-else :size="16" />
-            </button>
+          <div v-else-if="f.kind === 'secret'" class="max-w-xl space-y-2">
+            <div class="relative">
+              <input
+                :id="`f-${f.key}`"
+                :value="str(f.key)"
+                :type="reveal[f.key] ? 'text' : 'password'"
+                autocomplete="new-password"
+                class="field pr-12 font-mono text-[14px]"
+                :placeholder="f.placeholder"
+                :disabled="f.key === 'webhook_secret' && clearWebhookSecret"
+                @input="set(f.key, val($event))"
+              />
+              <button
+                type="button"
+                class="icon-btn absolute right-1 top-1/2 size-9 -translate-y-1/2"
+                :aria-label="t('st.reveal')"
+                @click="reveal[f.key] = !reveal[f.key]"
+              >
+                <EyeOff v-if="reveal[f.key]" :size="16" /><Eye v-else :size="16" />
+              </button>
+            </div>
+            <div v-if="f.key === 'webhook_secret' && original?.webhook_has_secret" class="flex flex-wrap items-center gap-2 text-[12px]">
+              <span v-if="clearWebhookSecret" class="text-warn">{{ t('wh.clearingSecret') }}</span>
+              <button
+                type="button"
+                class="font-medium text-ink-2 underline underline-offset-4 hover:text-ink"
+                @click="
+                  clearWebhookSecret = !clearWebhookSecret;
+                  if (clearWebhookSecret) set('webhook_secret', '')
+                "
+              >
+                {{ clearWebhookSecret ? t('wh.undoClear') : t('wh.clearSecret') }}
+              </button>
+            </div>
           </div>
 
           <!-- textarea -->
@@ -404,8 +494,9 @@ const segOff = 'text-ink-3 hover:text-ink'
           />
 
           <!-- toggle -->
-          <div v-else-if="f.kind === 'toggle'">
+          <div v-else-if="f.kind === 'toggle'" class="space-y-1.5">
             <ToggleSwitch :model-value="!!num(f.key)" :label="t(f.key)" @update:model-value="set(f.key, $event ? 1 : 0)" />
+            <p v-if="f.hint" class="max-w-xl text-[12px] leading-relaxed text-ink-3">{{ f.hint }}</p>
           </div>
 
           <!-- int -->
@@ -488,8 +579,22 @@ const segOff = 'text-ink-3 hover:text-ink'
             </button>
           </div>
 
+          <!-- webhook events -->
+          <div v-else-if="f.kind === 'events'" class="flex flex-wrap gap-2">
+            <button
+              v-for="ev in WEBHOOK_EVENTS"
+              :key="ev"
+              type="button"
+              class="chip h-9 px-4"
+              :aria-pressed="arr(f.key).includes(ev)"
+              @click="toggleWebhookEvent(ev)"
+            >
+              {{ t(`wh.event.${ev}`) }}
+            </button>
+          </div>
+
           <!-- choice -->
-          <div v-else-if="f.kind === 'choice'" class="flex w-fit rounded-full bg-sunk p-1">
+          <div v-else-if="f.kind === 'choice'" class="flex w-fit max-w-full flex-wrap rounded-2xl bg-sunk p-1 sm:rounded-full">
             <button
               v-for="o in f.options"
               :key="o.value"
@@ -579,8 +684,55 @@ const segOff = 'text-ink-3 hover:text-ink'
         </div>
       </div>
 
+      <!-- Webhook test & security note -->
+      <div v-if="section === 'webhook'" class="mt-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-line bg-panel px-4 py-3.5 sm:px-5">
+          <div class="flex flex-wrap items-center gap-2">
+            <ShieldCheck :size="16" class="shrink-0 text-ink-3" />
+            <span class="num inline-flex h-7 items-center rounded-full bg-sunk px-2.5 text-[12px] font-medium text-ink-2">HMAC-SHA256</span>
+            <span class="inline-flex h-7 items-center rounded-full bg-sunk px-2.5 text-[12px] font-medium text-ink-2">Metadata</span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-ink h-10 shrink-0 px-4 text-[13px]"
+            :disabled="testingWebhook || !str('webhook_url').trim()"
+            @click="runWebhookTest"
+          >
+            <LoaderCircle v-if="testingWebhook" :size="15" class="animate-spin" />
+            <Send v-else :size="15" />
+            {{ testingWebhook ? t('wh.testing') : t('wh.test') }}
+          </button>
+        </div>
+
+        <div
+          v-if="webhookTestResult"
+          class="flex flex-wrap items-center gap-2 rounded-[18px] px-4 py-3 text-[13px]"
+          :class="webhookTestResult.ok ? 'bg-ok/12 text-ok' : 'bg-bad/10 text-bad'"
+          role="status"
+        >
+          <CheckCircle2 v-if="webhookTestResult.ok" :size="16" class="shrink-0" />
+          <XCircle v-else :size="16" class="shrink-0" />
+          <span class="font-medium">{{ webhookTestResult.ok ? t('wh.testOk') : t('wh.testFail') }}</span>
+          <span class="num opacity-80">
+            <template v-if="webhookTestResult.status_code">HTTP {{ webhookTestResult.status_code }} · </template>
+            {{ webhookTestResult.latency_ms }}ms · {{ webhookTestResult.format }}
+          </span>
+          <span v-if="webhookTestResult.error" class="min-w-0 break-all opacity-90">· {{ webhookTestResult.error }}</span>
+        </div>
+      </div>
+
       <!-- MCP -->
       <div v-if="section === 'mcp'" class="mt-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-2 rounded-[22px] border border-line bg-panel px-4 py-3.5 sm:px-5">
+          <span class="shrink-0 text-[12px] font-semibold text-ink-3">{{ t('mcp.toolsTitle') }}</span>
+          <span
+            v-for="tool in ['share_text', 'share_file', 'share_parcel', 'pickup_code', 'create_drop_slot', 'check_drop_slot', 'create_upload_ticket']"
+            :key="tool"
+            class="num inline-flex h-7 items-center rounded-full bg-sunk px-3 text-[12px] font-medium text-ink-2"
+          >
+            {{ tool }}
+          </span>
+        </div>
         <div class="flex items-center gap-3 rounded-[22px] border border-line bg-panel p-3 pl-4 sm:pl-5">
           <span class="shrink-0 text-[13px] font-medium text-ink-2">{{ t('mcp.endpoint') }}</span>
           <code class="num min-w-0 flex-1 truncate text-[14px]">{{ mcpUrl }}</code>

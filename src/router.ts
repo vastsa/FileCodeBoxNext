@@ -8,6 +8,9 @@ export const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: HomeView },
     { path: '/send', name: 'send', component: HomeView, props: { initial: 'send' } },
+    { path: '/collect', name: 'collect', component: () => import('@/views/public/CollectCreateView.vue') },
+    { path: '/drop/:code', name: 'drop', component: () => import('@/views/public/DropBoxView.vue') },
+    { path: '/box/:token', name: 'box', component: () => import('@/views/public/CollectManageView.vue') },
     { path: '/admin/login', name: 'login', component: () => import('@/views/admin/LoginView.vue') },
     {
       path: '/admin',

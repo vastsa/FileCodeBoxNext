@@ -33,12 +33,37 @@ export function absApi(path: string): string {
   return window.location.origin + API_BASE + path
 }
 
-export function pickupLink(code: string): string {
-  return `${window.location.origin}${window.location.pathname}#/?code=${encodeURIComponent(code)}`
+export function pickupLink(code: string, e2eeKey?: string | null): string {
+  const base = `${window.location.origin}${window.location.pathname}#/?code=${encodeURIComponent(code)}`
+  return e2eeKey ? `${base}&k=${encodeURIComponent(e2eeKey)}` : base
 }
 
-export function cliCommand(code: string): string {
-  return `curl -fJLO '${absApi(`/share/select/?code=${encodeURIComponent(code)}`)}'`
+export function dropLink(dropCode: string): string {
+  return `${window.location.origin}${window.location.pathname}#/drop/${encodeURIComponent(dropCode)}`
+}
+
+export function boxManageLink(token: string): string {
+  return `${window.location.origin}${window.location.pathname}#/box/${encodeURIComponent(token)}`
+}
+
+export function cliCommand(code: string, kind: 'file' | 'text' | 'parcel' = 'file'): string {
+  const url = absApi(`/raw/${encodeURIComponent(code)}`)
+  return kind === 'text' ? `curl -fsSL '${url}'` : `curl -fJLO '${url}'`
+}
+
+export function cliUploadCommands(authToken?: string | null): {
+  file: string
+  text: string
+  pickup: string
+} {
+  const auth = authToken ? `-H 'Authorization: Bearer ${authToken}' ` : ''
+  const uploadUrl = absApi('/upload')
+  const rawUrl = absApi('/raw/CODE')
+  return {
+    file: `curl ${auth}-T ./file.zip '${uploadUrl}/file.zip'`,
+    text: `echo 'hello' | curl ${auth}--data-binary @- '${uploadUrl}'`,
+    pickup: `curl -fJLO '${rawUrl}'`,
+  }
 }
 
 export function saveBlob(blob: Blob, name: string) {

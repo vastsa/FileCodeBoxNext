@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, Copy, Download, ExternalLink, Eye, FileDown, LoaderCircle, X } from '@lucide/vue'
+import { ArrowRight, CheckCircle2, Copy, Download, ExternalLink, Eye, FileDown, Flame, Inbox, LoaderCircle, Package, Radio, Shield, X } from '@lucide/vue'
 import FileGlyph from '@/components/FileGlyph.vue'
 import FilePreview from '@/components/FilePreview.vue'
 import HistoryShelf from './HistoryShelf.vue'
-import { pub, type ShareDetail } from '@/lib/api'
+import { pub, type P2PFileInfo, type ParcelItemDetail, type ShareDetail } from '@/lib/api'
+import { createP2PReceiver, type P2PReceiverHandle, type P2PReceivedFile } from '@/lib/p2p'
+import { decryptFile, decryptText, parseE2EEMeta, type E2EEMeta } from '@/lib/crypto'
 import { ApiError, apiUrl } from '@/lib/http'
 import { absApi, copyText, saveBlob } from '@/lib/browser'
 import { bytes, duration, parseDate } from '@/lib/format'
@@ -34,8 +36,23 @@ const result = ref<ShareDetail | null>(null)
 const preview = ref<{ kind: PreviewKind; url?: string; blob?: Blob; text?: string; truncated?: boolean } | null>(null)
 const previewLoading = ref(false)
 const previewError = ref('')
+const p2pState = ref<'connecting' | 'receiving' | 'done' | 'fallback' | 'error' | 'closed'>('connecting')
+const p2pFilesMeta = ref<P2PFileInfo[]>([])
+const p2pReceived = ref<P2PReceivedFile[]>([])
+const p2pProgress = ref({ loaded: 0, total: 0, speed: 0 })
+const p2pTimeout = ref(false)
+const p2pPct = computed(() => (p2pProgress.value.total ? Math.min(100, (p2pProgress.value.loaded / p2pProgress.value.total) * 100) : 0))
+const e2eeMeta = ref<E2EEMeta | null>(null)
+const e2eeLocked = ref(false)
+const e2eeUnlockInput = ref('')
+const e2eeDecrypting = ref(false)
+const e2eeError = ref('')
+const e2eeUrlKey = ref<string | undefined>(undefined)
+const decryptedBlob = ref<Blob | null>(null)
+const decryptedName = ref('')
 let previewSeq = 0
 let autoTimer = 0
+let p2pHandle: P2PReceiverHandle | null = null
 
 const cells = computed(() => Math.max(5, code.value.length))
 const cellSize = computed(() => {
@@ -63,9 +80,11 @@ function onInput(e: Event) {
 function onPaste(e: ClipboardEvent) {
   const text = e.clipboardData?.getData('text') || ''
   const fromLink = /[?&]code=([^&#\s]+)/.exec(text)
+  const keyMatch = /[?&]k=([^&#\s]+)/.exec(text)
   const v = normalize(fromLink ? decodeURIComponent(fromLink[1]) : text)
   if (!v) return
   e.preventDefault()
+  e2eeUrlKey.value = keyMatch ? decodeURIComponent(keyMatch[1]) : undefined
   code.value = v
   if (input.value) input.value.value = v
   submit()
@@ -85,15 +104,38 @@ async function submit() {
   error.value = ''
   try {
     const detail = await pub.pickup(code.value)
+    if (detail.type === 'p2p') {
+      if (detail.p2p_state === 'fallback' && detail.fallback_code) {
+        loading.value = false
+        open(detail.fallback_code)
+        return
+      }
+      result.value = detail
+      startP2PReceive(detail.code)
+      return
+    }
     result.value = detail
-    history.addGot({
-      code: detail.code,
-      name: detail.name,
-      kind: detail.is_text ? 'text' : 'file',
-      size: detail.size,
-      at: Date.now(),
-    })
-    autoPreview(detail)
+    if (detail.is_encrypted) {
+      const meta = parseE2EEMeta(detail.enc_meta)
+      e2eeMeta.value = meta
+      e2eeError.value = ''
+      if (meta && meta.kdf === 'none' && e2eeUrlKey.value) {
+        await attemptDecrypt({ urlKey: e2eeUrlKey.value })
+      } else {
+        e2eeLocked.value = true
+      }
+      return
+    }
+    if (detail.type !== 'collect_box') {
+      history.addGot({
+        code: detail.code,
+        name: detail.name,
+        kind: detail.type === 'parcel' ? 'parcel' : detail.is_text ? 'text' : 'file',
+        size: detail.size,
+        at: Date.now(),
+      })
+      autoPreview(detail)
+    }
   } catch (e) {
     fail(e instanceof ApiError && e.status !== 0 ? e.message : t('err.network'))
   } finally {
@@ -119,10 +161,54 @@ const canManualPreview = computed(() => {
   return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf'
 })
 
+const parcelPreviewName = ref('')
+const parcelPreviewUrl = ref('')
+
+function downloadParcelPreview() {
+  if (parcelPreviewUrl.value) window.location.href = absApi(parcelPreviewUrl.value)
+}
+
+async function previewParcelItem(item: ParcelItemDetail) {
+  if (parcelPreviewUrl.value && parcelPreviewName.value === item.name) {
+    clearPreview()
+    parcelPreviewName.value = ''
+    parcelPreviewUrl.value = ''
+    return
+  }
+  clearPreview()
+  const kind = previewKindOf(item.name)
+  if (!kind || item.size > MAX_MANUAL_BLOB) {
+    window.location.href = absApi(item.download_url)
+    return
+  }
+  const id = ++previewSeq
+  previewLoading.value = true
+  previewError.value = ''
+  parcelPreviewName.value = item.name
+  parcelPreviewUrl.value = item.download_url
+  try {
+    const res = await fetch(absApi(item.download_url))
+    if (!res.ok) throw new Error('preview failed')
+    const blob = await res.blob()
+    if (id !== previewSeq) return
+    if (isTextPreviewKind(kind)) {
+      const decoded = await decodeTextBlob(blob)
+      if (id !== previewSeq) return
+      preview.value = { kind, blob, text: decoded.text, truncated: decoded.truncated }
+    } else {
+      preview.value = { kind, blob, url: URL.createObjectURL(blob) }
+    }
+  } catch {
+    if (id === previewSeq) previewError.value = t('pv.failed')
+  } finally {
+    if (id === previewSeq) previewLoading.value = false
+  }
+}
+
 /** 无次数限制的文件自动预览；同源拉取会缓存 Blob，下载时直接复用避免重复计数。 */
 async function autoPreview(d: ShareDetail) {
   clearPreview()
-  if (d.is_text || d.remaining_downloads !== null || !d.download_url) return
+  if (d.is_text || d.type === 'parcel' || d.type === 'collect_box' || d.remaining_downloads !== null || !d.download_url) return
   const kind = previewKindOf(d.name)
   if (!kind) return
   const sameOrigin = d.download_url.startsWith('/share/download')
@@ -196,8 +282,97 @@ async function loadManualPreview() {
   }
 }
 
+function clearP2P() {
+  if (p2pHandle) {
+    p2pHandle.cancel()
+    p2pHandle = null
+  }
+  p2pFilesMeta.value = []
+  p2pReceived.value = []
+  p2pProgress.value = { loaded: 0, total: 0, speed: 0 }
+  p2pTimeout.value = false
+  p2pState.value = 'connecting'
+}
+
+async function startP2PReceive(roomCode: string) {
+  clearP2P()
+  try {
+    p2pHandle = await createP2PReceiver(roomCode, {
+      onFilesMeta: (files, total) => {
+        p2pFilesMeta.value = files
+        p2pProgress.value = { loaded: 0, total, speed: 0 }
+      },
+      onState: (s) => (p2pState.value = s),
+      onProgress: (p) => (p2pProgress.value = { loaded: p.loaded, total: p.total, speed: p.speed }),
+      onComplete: (files) => {
+        p2pReceived.value = files
+        if (files.length === 1) {
+          saveBlob(files[0].blob, files[0].name)
+        }
+      },
+      onFallbackReady: (fbCode) => {
+        clearP2P()
+        open(fbCode)
+      },
+      onTimeout: () => (p2pTimeout.value = true),
+      onError: (msg) => (previewError.value = msg),
+    })
+  } catch (e) {
+    p2pState.value = 'error'
+    previewError.value = e instanceof ApiError ? e.message : t('err.network')
+  }
+}
+
+async function attemptDecrypt(override?: { urlKey?: string; passphrase?: string }) {
+  const d = result.value
+  const meta = e2eeMeta.value
+  if (!d || !meta || e2eeDecrypting.value) return
+  const secret = override ?? { passphrase: e2eeUnlockInput.value, urlKey: e2eeUrlKey.value }
+  e2eeDecrypting.value = true
+  e2eeError.value = ''
+  try {
+    if (d.is_text) {
+      const plain = await decryptText(d.content || '', meta, secret)
+      d.content = plain
+      e2eeLocked.value = false
+    } else if (d.download_url) {
+      const res = await fetch(apiUrl(d.download_url))
+      if (!res.ok) throw new Error('download failed')
+      const cipherBlob = await res.blob()
+      const dec = await decryptFile(cipherBlob, meta, secret)
+      decryptedBlob.value = dec.blob
+      decryptedName.value = dec.name
+      d.name = dec.name
+      d.size = dec.blob.size
+      e2eeLocked.value = false
+      const kind = previewKindOf(dec.name)
+      if (kind && isTextPreviewKind(kind) && dec.blob.size <= MAX_MANUAL_BLOB) {
+        const decoded = await decodeTextBlob(dec.blob)
+        preview.value = { kind, blob: dec.blob, text: decoded.text, truncated: decoded.truncated }
+      } else if (kind && (kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf')) {
+        preview.value = { kind, blob: dec.blob, url: URL.createObjectURL(dec.blob) }
+      }
+    }
+  } catch {
+    e2eeError.value = t('e2ee.wrongKey')
+    e2eeLocked.value = true
+  } finally {
+    e2eeDecrypting.value = false
+  }
+}
+
 function reset() {
+  clearP2P()
   clearPreview()
+  e2eeMeta.value = null
+  e2eeLocked.value = false
+  e2eeUnlockInput.value = ''
+  e2eeError.value = ''
+  e2eeUrlKey.value = undefined
+  decryptedBlob.value = null
+  decryptedName.value = ''
+  parcelPreviewName.value = ''
+  parcelPreviewUrl.value = ''
   result.value = null
   code.value = ''
   error.value = ''
@@ -219,7 +394,8 @@ const meta = computed(() => {
 })
 
 function download() {
-  if (preview.value?.blob && result.value) saveBlob(preview.value.blob, result.value.name)
+  if (decryptedBlob.value && result.value) saveBlob(decryptedBlob.value, decryptedName.value || result.value.name)
+  else if (preview.value?.blob && result.value) saveBlob(preview.value.blob, result.value.name)
   else if (downloadHref.value) window.location.href = downloadHref.value
 }
 
@@ -233,9 +409,10 @@ function saveTxt() {
   saveBlob(new Blob([r.content], { type: 'text/plain;charset=utf-8' }), `${r.code}.txt`)
 }
 
-function open(item: GotItem | string) {
+function open(item: GotItem | string, urlKey?: string) {
   const v = typeof item === 'string' ? item : item.code
   if (result.value) reset()
+  e2eeUrlKey.value = urlKey
   code.value = normalize(v)
   if (input.value) input.value.value = code.value
   submit()
@@ -253,6 +430,7 @@ function focusWith(ch: string) {
 defineExpose({ open, focusWith, focus: () => input.value?.focus() })
 onBeforeUnmount(() => {
   clearTimeout(autoTimer)
+  clearP2P()
   clearPreview()
 })
 </script>
@@ -349,8 +527,154 @@ onBeforeUnmount(() => {
         <span class="num truncate text-xs text-on-door/50">{{ meta.join(' · ') }}</span>
       </div>
 
+      <div v-if="result.burn_after_view || result.is_encrypted" class="mt-3 flex flex-wrap items-center gap-2">
+        <span v-if="result.is_encrypted" class="inline-flex h-6 items-center gap-1 rounded-full bg-ok/15 px-2.5 text-[11px] font-semibold text-ok">
+          <Shield :size="12" />{{ t('e2ee.toggle') }}
+        </span>
+        <span v-if="result.burn_after_view" class="inline-flex h-6 items-center gap-1 rounded-full bg-signal/20 px-2.5 text-[11px] font-semibold text-signal">
+          <Flame :size="12" />{{ t('e2ee.burned') }}
+        </span>
+      </div>
+
+      <!-- E2EE unlock gate -->
+      <div v-if="result.is_encrypted && e2eeLocked" class="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 py-8 text-center">
+        <span class="grid size-20 place-items-center rounded-full bg-white/8 text-ok"><Shield :size="34" /></span>
+        <h2 class="text-xl font-semibold tracking-tight">{{ t('e2ee.lockedTitle') }}</h2>
+        <form class="flex w-full max-w-sm flex-col gap-2.5" @submit.prevent="attemptDecrypt()">
+          <input
+            v-model="e2eeUnlockInput"
+            type="password"
+            autocomplete="off"
+            class="h-12 w-full rounded-full border border-white/15 bg-white/[0.06] px-5 text-center text-sm text-on-door outline-none placeholder:text-on-door/35 focus:border-signal"
+            :placeholder="t('e2ee.keyPlaceholder')"
+          />
+          <button type="submit" class="btn btn-signal h-12 w-full" :disabled="e2eeDecrypting">
+            <LoaderCircle v-if="e2eeDecrypting" :size="16" class="animate-spin" />
+            <Shield v-else :size="16" />
+            {{ e2eeDecrypting ? t('e2ee.decrypting') : t('e2ee.unlock') }}
+          </button>
+          <p v-if="e2eeError" class="text-xs text-bad" role="alert">{{ e2eeError }}</p>
+        </form>
+      </div>
+
+      <!-- E2EE decrypting state -->
+      <div v-else-if="result.is_encrypted && e2eeDecrypting" class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 py-12">
+        <LoaderCircle :size="28" class="animate-spin text-ok" />
+        <p class="text-sm text-on-door/65">{{ t('e2ee.decrypting') }}</p>
+      </div>
+
+      <!-- P2P direct receive -->
+      <div v-else-if="result.type === 'p2p'" class="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 py-8 text-center">
+        <span class="inline-flex h-7 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[12px] font-semibold">
+          <Radio :size="13" class="text-signal" :class="p2pState !== 'done' ? 'animate-pulse' : ''" />
+          {{ t('p2p.badge') }}
+        </span>
+
+        <p class="text-base font-semibold">
+          {{ p2pState === 'fallback' ? t('p2p.switching') : t(`p2p.${p2pState === 'error' ? 'closed' : p2pState}`) }}
+          <span v-if="p2pState === 'receiving'" class="num ml-1.5 text-signal">{{ Math.floor(p2pPct) }}% · {{ bytes(p2pProgress.speed) }}/s</span>
+        </p>
+
+        <div v-if="p2pState === 'receiving' || p2pState === 'done'" class="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+          <div class="h-full bg-signal transition-[width] duration-200" :style="{ width: `${p2pState === 'done' ? 100 : Math.max(p2pPct, 3)}%` }" />
+        </div>
+
+        <ul v-if="p2pReceived.length" class="w-full max-w-md space-y-2 text-left">
+          <li v-for="(f, i) in p2pReceived" :key="i" class="flex items-center gap-3 rounded-2xl bg-white/[0.06] p-3">
+            <FileGlyph :name="f.name" size="sm" />
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium">{{ f.name }}</p>
+              <p class="num flex items-center gap-1.5 text-[11px] text-on-door/50">
+                <span>{{ bytes(f.size) }}</span>
+                <span v-if="f.verified === true" class="inline-flex items-center gap-0.5 text-ok"><CheckCircle2 :size="11" />{{ t('p2p.verified') }}</span>
+                <span v-else-if="f.verified === false" class="text-bad">{{ t('p2p.mismatch') }}</span>
+              </p>
+            </div>
+            <button class="btn btn-signal btn-sm" @click="saveBlob(f.blob, f.name)"><Download :size="14" />{{ t('p2p.save') }}</button>
+          </li>
+        </ul>
+
+        <p v-else-if="p2pTimeout" class="max-w-[38ch] text-xs leading-relaxed text-warn">
+          {{ t('p2p.timeout') }}
+        </p>
+        <p v-if="previewError" class="text-xs text-bad" role="alert">{{ previewError }}</p>
+      </div>
+
+      <!-- collect box shortcut -->
+      <div v-else-if="result.type === 'collect_box'" class="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 py-8 text-center">
+        <span class="grid size-20 place-items-center rounded-full bg-white/8 text-signal"><Inbox :size="34" /></span>
+        <div class="max-w-[36ch]">
+          <h2 class="text-[clamp(22px,2.8vw,30px)] font-semibold tracking-tight">{{ result.title || result.name }}</h2>
+          <p v-if="result.description" class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-on-door/65">{{ result.description }}</p>
+          <p class="num mt-3 text-xs text-on-door/45">
+            {{ result.is_closed ? t('col.statusClosed') : t('col.slots', { n: result.remaining_slots ?? 0 }) }}
+          </p>
+        </div>
+        <RouterLink :to="{ name: 'drop', params: { code: result.drop_code || result.code } }" class="btn btn-signal h-13 px-8 text-[15px]">
+          {{ t('col.goDrop') }}<ArrowRight :size="18" />
+        </RouterLink>
+      </div>
+
+      <!-- multi-file parcel -->
+      <div v-else-if="result.type === 'parcel'" class="mt-5 flex min-h-0 flex-1 flex-col">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex h-7 items-center gap-1.5 rounded-full bg-white/10 px-3 text-[12px] font-semibold">
+            <Package :size="13" class="text-signal" />{{ t('parcel.badge', { n: result.file_count || result.items?.length || 0 }) }}
+          </span>
+        </div>
+        <p v-if="result.note" class="mt-3 whitespace-pre-wrap break-words rounded-2xl bg-white/[0.05] px-4 py-3 text-sm leading-relaxed text-on-door/85">
+          {{ result.note }}
+        </p>
+        <div v-if="preview" class="mt-3">
+          <FilePreview
+            :name="parcelPreviewName"
+            :kind="preview.kind"
+            :url="preview.url"
+            :text="preview.text"
+            :truncated="preview.truncated"
+            dark
+            can-download
+            @download="downloadParcelPreview"
+          />
+        </div>
+        <ul class="mt-3 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+          <li
+            v-for="item in result.items || []"
+            :key="item.id"
+            class="flex items-center gap-3 rounded-2xl bg-white/[0.05] py-2 pl-2.5 pr-2"
+          >
+            <FileGlyph :name="item.name" size="sm" />
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium">{{ item.name }}</p>
+              <p class="num text-[11px] text-on-door/50">{{ bytes(item.size) }}</p>
+            </div>
+            <button
+              v-if="previewKindOf(item.name)"
+              class="grid size-8 shrink-0 place-items-center rounded-full border border-white/12 text-on-door/75 hover:bg-white/10 hover:text-on-door"
+              :aria-label="t('pv.preview')"
+              @click="previewParcelItem(item)"
+            >
+              <Eye :size="14" />
+            </button>
+            <a
+              :href="absApi(item.download_url)"
+              class="grid size-8 shrink-0 place-items-center rounded-full border border-white/12 text-on-door/75 hover:bg-white/10 hover:text-on-door"
+              :aria-label="t('download')"
+            >
+              <Download :size="14" />
+            </a>
+          </li>
+        </ul>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <a v-if="result.zip_url" :href="absApi(result.zip_url)" class="btn btn-signal h-12 px-6">
+            <Download :size="17" />{{ t('parcel.downloadZip') }}
+          </a>
+        </div>
+        <p v-if="previewError" class="mt-2 text-xs text-bad" role="alert">{{ previewError }}</p>
+      </div>
+
       <!-- text -->
-      <template v-if="result.is_text">
+      <template v-else-if="result.is_text">
         <div class="mt-5 min-h-[180px] flex-1">
           <FilePreview :name="`${result.code}.txt`" kind="text" :text="result.content || ''" dark />
         </div>

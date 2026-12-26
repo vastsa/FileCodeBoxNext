@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Languages, LockKeyhole, Megaphone, Monitor, Moon, Sun, X } from '@lucide/vue'
+import { Inbox, Languages, LockKeyhole, Megaphone, Monitor, Moon, Sun, X } from '@lucide/vue'
 import LogoMark from '@/components/LogoMark.vue'
 import SiteFooter from '@/components/SiteFooter.vue'
 import PickupDoor from './PickupDoor.vue'
 import SendDoor from './SendDoor.vue'
 import { collectDrop } from '@/lib/files'
 import { sanitizeHtml } from '@/lib/browser'
+import { consumeSharedTarget } from '@/lib/shareTarget'
 import { prefs } from '@/stores/prefs'
 import { session } from '@/stores/session'
 import { site } from '@/stores/site'
+import { toast } from '@/stores/ui'
 import { t } from '@/lib/i18n'
 
 const props = defineProps<{ initial?: 'get' | 'send' }>()
@@ -56,15 +58,36 @@ function hash(s: string) {
 /* ── background (admin configurable) ── */
 const background = computed(() => site.config?.background || '')
 
-/* ── query: /#/?code=XXXXX ── */
+/* ── query: /#/?code=XXXXX or /#/send?shared=1 ── */
 watch(
-  () => route.query.code,
-  (code) => {
+  () => [route.query.code, route.query.k],
+  ([code, k]) => {
     if (typeof code === 'string' && code) {
+      const key = typeof k === 'string' && k ? k : undefined
       active.value = 'get'
-      setTimeout(() => pickup.value?.open(code), 0)
+      setTimeout(() => pickup.value?.open(code, key), 0)
       router.replace({ query: {} })
     }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => route.query.shared,
+  async (shared) => {
+    if (shared !== '1') return
+    const data = await consumeSharedTarget()
+    router.replace({ name: 'send', query: {} })
+    if (!data) return
+    active.value = 'send'
+    setTimeout(() => {
+      if (data.files.length) {
+        sender.value?.stage(data.files.map((f) => ({ file: f, path: f.name })))
+      } else if (data.text) {
+        sender.value?.stageText(data.text)
+      }
+      toast(t('pwa.shared'), 'ok')
+    }, 0)
   },
   { immediate: true },
 )
@@ -109,10 +132,14 @@ function onPaste(e: ClipboardEvent) {
   if (!text.trim()) return
   e.preventDefault()
   const link = /[?&]code=([^&#\s]+)/.exec(text)
+  const keyMatch = /[?&]k=([^&#\s]+)/.exec(text)
   // 像取件码就去取件，否则作为文本寄出
   if (link || /^\s*[A-Za-z0-9]{4,12}\s*$/.test(text)) {
     active.value = 'get'
-    pickup.value?.open(link ? decodeURIComponent(link[1]) : text.trim())
+    pickup.value?.open(
+      link ? decodeURIComponent(link[1]) : text.trim(),
+      keyMatch ? decodeURIComponent(keyMatch[1]) : undefined,
+    )
   } else {
     active.value = 'send'
     sender.value?.stageText(text)
@@ -184,6 +211,9 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <RouterLink to="/collect" class="icon-btn tip tip-b" :data-tip="t('col.nav')" :aria-label="t('col.nav')">
+        <Inbox :size="18" />
+      </RouterLink>
       <button class="icon-btn tip tip-b" :data-tip="t('lang')" :aria-label="t('lang')" @click="prefs.toggleLang()">
         <Languages :size="18" />
       </button>

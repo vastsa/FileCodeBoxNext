@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   Pencil,
   QrCode as QrIcon,
+  Shield,
   Timer,
   Trash2,
   Users,
@@ -90,7 +91,7 @@ async function fetchFilePreview(detail: AdminFileDetail) {
 }
 
 async function autoFilePreview(detail: AdminFileDetail) {
-  if (detail.is_text || !detail.can_download) return
+  if (detail.is_text || detail.is_encrypted || !detail.can_download) return
   const kind = previewKindOf(detail.name)
   if (!kind) return
   if (kind === 'image' && detail.size <= MAX_AUTO_IMAGE_ADMIN) {
@@ -122,9 +123,9 @@ async function load(id: number) {
     const detail = await admin.file(id)
     if (id !== props.id) return
     apply(detail)
-    if (detail.is_text) {
+    if (detail.is_text && !detail.is_encrypted) {
       preview.value = await admin.preview(id).catch(() => null)
-    } else {
+    } else if (!detail.is_encrypted) {
       autoFilePreview(detail)
     }
   } catch (e) {
@@ -380,7 +381,14 @@ const actionBtn = 'flex h-10 items-center gap-1.5 rounded-full border border-lin
       </div>
 
       <!-- text / file preview -->
-      <section v-if="d.is_text && preview" class="mx-5 mt-6 sm:mx-7">
+      <section v-if="d.is_encrypted" class="mx-5 mt-6 sm:mx-7">
+        <div class="flex items-center gap-2 rounded-2xl bg-ok/10 px-4 py-3 text-[13px] font-medium text-ok">
+          <Shield :size="15" class="shrink-0" />
+          <span>{{ t('e2ee.adminBlocked') }}</span>
+        </div>
+      </section>
+
+      <section v-else-if="d.is_text && preview" class="mx-5 mt-6 sm:mx-7">
         <FilePreview :name="d.name || `${d.code}.txt`" kind="text" :text="preview.content" :truncated="preview.truncated" compact />
       </section>
 
