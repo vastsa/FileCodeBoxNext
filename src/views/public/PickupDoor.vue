@@ -486,7 +486,7 @@ onBeforeUnmount(() => {
                   ? 'animate-pop border-transparent bg-on-door text-door'
                   : focused && i - 1 === code.length
                     ? 'border-signal bg-white/[0.04]'
-                    : 'border-white/12 bg-white/[0.03]',
+                    : 'border-white/14 bg-white/[0.04]',
                 error ? (code[i - 1] ? '!bg-bad !text-white' : '!border-bad/60') : '',
               ]"
             >
@@ -501,7 +501,7 @@ onBeforeUnmount(() => {
 
         <button
           type="submit"
-          class="mt-10 grid size-16 place-items-center rounded-full bg-signal text-on-signal shadow-[0_10px_40px_-10px_var(--signal)] transition-[transform,opacity] duration-200 hover:scale-105 active:scale-95 disabled:scale-100 disabled:bg-white/[0.06] disabled:text-on-door/25 disabled:shadow-none"
+          class="mt-10 grid size-16 place-items-center rounded-full bg-signal text-on-signal shadow-[0_10px_40px_-10px_var(--signal)] transition-[transform,opacity] duration-200 hover:scale-105 active:scale-95 disabled:scale-100 disabled:bg-white/[0.08] disabled:text-on-door/30 disabled:shadow-none"
           :disabled="!code || loading"
           :aria-label="t('get.go')"
         >
