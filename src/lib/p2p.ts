@@ -413,7 +413,16 @@ export async function createP2PReceiver(code: string, cb: ReceiverCallbacks): Pr
         clearTimeout(timer)
         cb.onState('receiving')
       }
-      ch.onmessage = async (msg) => {
+      // Serialize message handling. Verifying an 'eof' is async, so without
+      // a queue the next message ('all_done', or the next file's 'meta' and
+      // chunks) is processed before the verified file lands in `received`:
+      // onComplete then fires with the last file missing, and the late push
+      // mutates the array behind Vue's back, so the UI never updates.
+      let messageQueue: Promise<void> = Promise.resolve()
+      ch.onmessage = (msg) => {
+        messageQueue = messageQueue.then(() => handleMessage(msg)).catch(() => undefined)
+      }
+      async function handleMessage(msg: MessageEvent) {
         if (typeof msg.data === 'string') {
           let ctrl: Record<string, unknown>
           try {
@@ -450,7 +459,7 @@ export async function createP2PReceiver(code: string, cb: ReceiverCallbacks): Pr
             clearTimeout(timer)
             p2p.sendSignal(code, token, 'done', {}).catch(() => undefined)
             cb.onState('done')
-            cb.onComplete(received)
+            cb.onComplete([...received])
             sseCtrl.abort()
             teardown()
           }
