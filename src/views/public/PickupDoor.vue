@@ -305,10 +305,9 @@ async function startP2PReceive(roomCode: string) {
       onState: (s) => (p2pState.value = s),
       onProgress: (p) => (p2pProgress.value = { loaded: p.loaded, total: p.total, speed: p.speed }),
       onComplete: (files) => {
+        // No auto-download: show the received files and let the user
+        // save each one manually.
         p2pReceived.value = files
-        if (files.length === 1) {
-          saveBlob(files[0].blob, files[0].name)
-        }
       },
       onFallbackReady: (fbCode) => {
         clearP2P()
